@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from PIL import Image
+from pydantic import SecretStr
 
 from core.agent import Lumine2Adapter, LumineProtocolError
 from core.protocol import FRAME_HEIGHT, FRAME_WIDTH
@@ -33,6 +34,25 @@ def _reply(text: str = _ACTION) -> httpx.Response:
 def _sse(text: str) -> bytes:
     packet = {"choices": [{"delta": {"content": text}}]}
     return f"data: {json.dumps(packet)}\n\n".encode()
+
+
+@pytest.mark.asyncio
+async def test_tunnel_bearer_authenticates_all_endpoints(frame: NDArray[np.uint8]) -> None:
+    urls: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer pair-secret"
+        urls.append(request.url.path)
+        if request.url.path == _ACTION_PATH:
+            return _reply()
+        return httpx.Response(200, json={"status": "ok"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        async with Lumine2Adapter(client=client, bearer_token=SecretStr("pair-secret")) as adapter:
+            await adapter.health()
+            await adapter.reset()
+            await adapter.infer("task", frame)
+    assert urls == ["/health", "/reset", _ACTION_PATH]
 
 
 @pytest.mark.asyncio

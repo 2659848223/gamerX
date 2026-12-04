@@ -8,20 +8,27 @@ version = "0.1.0"
 description = "Async game observation and input control for Lumine 2"
 requires-python = ">=3.12"
 dependencies = [
+    "asyncssh>=2.20,<3",
     "httpx>=0.28,<1",
+    "keyring>=25.6,<26",
     "numpy>=1.26,<3",
     "pillow>=11",
     "pydantic>=2.10,<3",
 ]
 
 [project.optional-dependencies]
+windows = [
+    "dxcam>=0.3,<1; sys_platform == 'win32'",
+    "mss>=10.2; sys_platform == 'win32'",
+    "pywin32>=306; sys_platform == 'win32'",
+]
 test = [
     "pytest>=8.3",
     "pytest-asyncio>=0.26",
 ]
 
 [tool.setuptools.packages.find]
-include = ["core", "core.*"]
+include = ["core", "core.*", "backend", "backend.*", "desktop", "desktop.*"]
 namespaces = false
 
 [tool.pytest.ini_options]
