@@ -1,0 +1,16 @@
+FROM ghcr.io/astral-sh/uv:0.9.22 AS uv
+
+FROM nvidia/cuda:13.0.2-devel-ubuntu24.04
+ARG DEBIAN_FRONTEND=noninteractive
+ARG LUMINE2_REVISION=149cc3eef35ed3289e6f9b0322eeb4cd749dea47
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl git pkg-config && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=uv /uv /uvx /usr/local/bin/
+RUN git init /opt/Lumine2 && \
+    git -C /opt/Lumine2 remote add origin https://github.com/LumineResearch/Lumine2.git && \
+    git -C /opt/Lumine2 fetch --depth=1 origin "$LUMINE2_REVISION" && \
+    git -C /opt/Lumine2 checkout --detach FETCH_HEAD
+WORKDIR /opt/Lumine2/server
+COPY --chmod=755 deploy/linux-single-gpu/start_lumine2.sh /usr/local/bin/start-lumine2
+ENTRYPOINT ["/usr/local/bin/start-lumine2"]

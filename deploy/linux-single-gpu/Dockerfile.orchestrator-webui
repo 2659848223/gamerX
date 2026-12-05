@@ -1,0 +1,33 @@
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /src
+COPY . .
+RUN mkdir -p /webui && \
+    if [ -f frontend/package.json ]; then \
+      cd frontend && npm ci --no-audit --no-fund && npm run build && cp -a dist/. /webui/; \
+    fi
+
+FROM bluenviron/mediamtx:1.21.3 AS mediamtx
+
+FROM ubuntu:24.04
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      bash ca-certificates curl gstreamer1.0-tools gstreamer1.0-pipewire \
+      gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+      gstreamer1.0-pulseaudio gstreamer1.0-rtsp python3 python3-venv && \
+    rm -rf /var/lib/apt/lists/* && \
+    groupadd -g 1000 lumine && useradd -m -u 1000 -g 1000 -s /bin/bash lumine && \
+    python3 -m venv /opt/lumine-venv && \
+    test -f /usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstnvcodec.so
+ENV PATH=/opt/lumine-venv/bin:$PATH HOME=/home/lumine
+WORKDIR /opt/lumine-pilot
+COPY pyproject.toml ./
+COPY core ./core
+COPY backend ./backend
+COPY desktop ./desktop
+RUN pip install --no-cache-dir .
+COPY --from=frontend /webui/ ./frontend/dist/
+COPY --from=mediamtx /mediamtx /usr/local/bin/mediamtx
+COPY deploy/linux-single-gpu/mediamtx.yml /etc/mediamtx.yml
+COPY --chmod=755 deploy/linux-single-gpu/start_orchestrator.sh /usr/local/bin/start-orchestrator
+USER lumine
+ENTRYPOINT ["/usr/local/bin/start-orchestrator"]

@@ -1,0 +1,2 @@
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="lumine-pilot keyboard", ENV{LIBINPUT_IGNORE_DEVICE}="1", ENV{ID_SEAT}="lumine-pilot", TAG-="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="lumine-pilot pointer", ENV{LIBINPUT_IGNORE_DEVICE}="1", ENV{ID_SEAT}="lumine-pilot", TAG-="uaccess"

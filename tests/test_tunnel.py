@@ -148,10 +148,13 @@ async def test_easytier_uses_real_port_forward_flags_and_keeps_secret_out_of_arg
         argv_seen.append(argv)
         env = cast(dict[str, str], options["env"])
         assert env["ET_NETWORK_SECRET"] == "pair-test-token"
+        assert env["ET_CONSOLE_LOG_LEVEL"] == env["ET_FILE_LOG_LEVEL"] == "off"
+        assert "ET_DISABLE_ENCRYPTION" not in env
         proc = await real_spawn(sys.executable, "-c", "import time; time.sleep(60)", **options)  # type: ignore[arg-type]
         spawned.append(proc)
         return proc
 
+    monkeypatch.setenv("ET_DISABLE_ENCRYPTION", "true")
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
     config = EasyTierConfig(
         network_name="lumine-room", network_secret=SecretStr("pair-test-token"), remote_port=18080

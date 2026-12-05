@@ -97,7 +97,12 @@ class P2PUserspaceTunnel(TunnelProvider):
         if not self.is_running:
             command = _command(cfg.executable, cfg.network_name, cfg.local_ipv4, cfg.peers)
             forward = f"tcp://127.0.0.1:{cfg.local_port}/{cfg.remote_ipv4}:{cfg.remote_port}"
-            env = {**os.environ, "ET_NETWORK_SECRET": cfg.network_secret.get_secret_value()}
+            env = {
+                **{name: value for name, value in os.environ.items() if not name.upper().startswith("ET_")},
+                "ET_NETWORK_SECRET": cfg.network_secret.get_secret_value(),
+                "ET_CONSOLE_LOG_LEVEL": "off",
+                "ET_FILE_LOG_LEVEL": "off",
+            }
             await self._process.start((*command, "--port-forward", forward), env=env)
         return f"http://127.0.0.1:{cfg.local_port}"
 
