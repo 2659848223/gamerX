@@ -47,7 +47,7 @@ function formPayload(form: HTMLFormElement): Record<string, string | number | bo
       const number = Number(value);
       if (!Number.isSafeInteger(number) || number < 1) throw new Error(`${name} 必须为正整数`);
       payload[name] = number;
-    } else if (name === 'remember_credentials') {
+    } else if (name === 'remember_credentials' || name === 'director_inject') {
       payload[name] = true;
     } else if (name === 'webrtc_hosts') {
       payload[name] = value.split(',').map((host) => host.trim()).filter(Boolean);
@@ -210,6 +210,7 @@ export function ModeWizard({ activeMode, job, setJob, connect, onReturn }: Wizar
                 <Field name="webrtc_hosts" label="WebRTC 地址" placeholder="IP 或域名，以逗号分隔" />
                 <Field name="install_root" label="远端安装目录" placeholder="~/.local/share/lumine-pilot/linux" />
                 <Field name="project_name" label="Compose 项目名称" placeholder="lumine-pilot" />
+                <label className="checkbox"><input type="checkbox" name="director_inject" /> 启用导演指令补丁</label>
               </>}
               <label className="checkbox"><input type="checkbox" name="remember_credentials" /> 保存到系统凭据库</label>
             </div>

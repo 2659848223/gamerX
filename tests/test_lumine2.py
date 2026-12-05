@@ -56,6 +56,33 @@ async def test_tunnel_bearer_authenticates_all_endpoints(frame: NDArray[np.uint8
 
 
 @pytest.mark.asyncio
+async def test_director_is_opt_in_and_attached_to_exactly_one_frame(frame: NDArray[np.uint8]) -> None:
+    parts: list[list[dict[str, object]]] = []
+    supported = False
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok", "director_inject_supported": supported})
+        parts.append(json.loads(request.content)["messages"][1]["content"])
+        return _reply(_THOUGHT + _ACTION)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        async with Lumine2Adapter(client=client) as adapter:
+            with pytest.raises(ValueError, match="disabled"):
+                await adapter.queue_director_instruction("Turn left")
+        async with Lumine2Adapter(client=client, director_injection=True) as adapter:
+            with pytest.raises(ValueError, match="advertise"):
+                await adapter.queue_director_instruction("Turn left")
+            supported = True
+            await adapter.queue_director_instruction("Turn left")
+            await adapter.infer("same prompt", frame)
+            await adapter.infer("same prompt", frame)
+    assert parts[0][1:] == [{"type": "text", "text": "Turn left"}]
+    assert [part[0]["type"] for part in parts] == ["image_url", "image_url"]
+    assert len(parts[1]) == 1
+
+
+@pytest.mark.asyncio
 async def test_payload_contains_only_current_prompt_and_rgb_jpeg(frame: NDArray[np.uint8]) -> None:
     frame[:, :, 0] = 255
     requests: list[httpx.Request] = []

@@ -22,6 +22,7 @@ WORKDIR /opt/lumine-pilot
 COPY pyproject.toml ./
 COPY core ./core
 COPY backend ./backend
+COPY configs/tasks ./configs/tasks
 RUN pip install --no-cache-dir .
 COPY --from=frontend /src/frontend/dist/ ./frontend/dist/
 COPY --from=mediamtx /mediamtx /usr/local/bin/mediamtx

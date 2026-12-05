@@ -10,7 +10,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-import yaml
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -19,6 +18,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from core.agent import Lumine2Adapter
 from core.orchestrator import ControlState, ControlStateError
+from core.orchestrator.task_runner import TaskBusyError, TaskStatus, parse_task_queue
 from core.protocol import SLICE_SECONDS
 from core.sandbox import ManualInputEvent, PreflightReport
 
@@ -39,6 +39,10 @@ class HudRequest(BaseModel):
 
 class TaskDocument(BaseModel):
     yaml: str = Field(default="", max_length=65536)
+
+
+class TaskChoice(BaseModel):
+    name: str | None = Field(default=None, max_length=96)
 
 
 class DirectorRequest(BaseModel):
@@ -165,7 +169,7 @@ def create_app(
     @app.post("/api/control/{operation}")
     async def operation(operation: str) -> dict[str, object]:
         actions = {"pause": hub.control.pause, "resume": hub.control.resume,
-                   "takeover": hub.control.take_over, "stop": hub.control.stop}
+                   "takeover": hub.control.take_over, "stop": hub.stop}
         action = actions.get(operation)
         if action is None:
             raise HTTPException(404, "Unknown control operation")
@@ -201,20 +205,42 @@ def create_app(
     @app.put("/api/tasks")
     async def put_tasks(body: TaskDocument) -> TaskDocument:
         try:
-            data = yaml.safe_load(body.yaml)
-        except yaml.YAMLError as error:
-            raise HTTPException(422, "Task YAML is invalid") from error
-        if data is not None and not isinstance(data, (dict, list)):
-            raise HTTPException(422, "Task YAML must contain a mapping or list")
+            parse_task_queue(body.yaml)
+        except ValueError as error:
+            raise HTTPException(422, "Invalid task YAML. Check the name, stages, watcher and Cron expression.") from error
         hub.task_yaml = body.yaml
         return body
+
+    @app.get("/api/tasks/status")
+    async def task_status() -> TaskStatus:
+        return hub.tasks.status
+
+    @app.post("/api/tasks/{operation}", status_code=202)
+    async def task_operation(operation: str, body: TaskChoice | None = None) -> TaskStatus:
+        if operation == "cancel":
+            return await hub.tasks.cancel()
+        if operation not in {"run", "schedule"}:
+            raise HTTPException(404, "Unknown task operation")
+        try:
+            tasks = parse_task_queue(hub.task_yaml)
+            name = body.name if body is not None else None
+            task = next((item for item in tasks if name is None or name == item.name), None)
+            if task is None:
+                raise HTTPException(404, "No matching task in the queue")
+            return hub.tasks.start(task) if operation == "run" else hub.tasks.schedule(task)
+        except TaskBusyError as error:
+            raise HTTPException(409, str(error)) from error
+        except ValueError as error:
+            raise HTTPException(422, "Task queue or Cron configuration is invalid") from error
 
     @app.post("/api/director", status_code=204)
     async def director(body: DirectorRequest) -> Response:
         try:
-            hub.director(body.instruction)
+            await hub.director(body.instruction)
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
+        except (httpx.HTTPError, TimeoutError) as error:
+            raise HTTPException(502, "Could not check director support on the model server") from error
         return Response(status_code=204)
 
     @app.post("/api/webrtc/whep")

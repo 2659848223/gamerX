@@ -1,0 +1,24 @@
+version: 1
+name: 日常签到与回归
+cron: '0 9 * * *'
+timezone: Asia/Shanghai
+system_prompt: |
+  根据当前游戏画面控制角色。先确认画面中的状态，再执行当前阶段的指令。
+  系统只会保留当前阶段的目标。
+  <instruction>
+stages:
+  - name: 进入游戏
+    instruction: 进入游戏并等待主界面加载。确认角色可以操控时，在思考中单独写一行「进入游戏完成」。
+    timeout_s: 180
+    watch:
+      thought_pattern: '(?m)^\s*进入游戏完成[。！!]?\s*$'
+  - name: 日常签到
+    instruction: 打开每日签到页面，领取本日奖励。看到领取成功或已签到提示后，在思考中单独写一行「日常签到完成」。
+    timeout_s: 180
+    watch:
+      thought_pattern: '(?m)^\s*日常签到完成[。！!]?\s*$'
+  - name: 返回安全区
+    instruction: 关闭活动面板并把角色带回安全区域。确认画面显示抵达后，在思考中单独写一行「安全回归完成」。
+    timeout_s: 300
+    watch:
+      thought_pattern: '(?m)^\s*安全回归完成[。！!]?\s*$'

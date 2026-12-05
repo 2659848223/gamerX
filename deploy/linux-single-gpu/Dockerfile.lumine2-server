@@ -12,5 +12,13 @@ RUN git init /opt/Lumine2 && \
     git -C /opt/Lumine2 fetch --depth=1 origin "$LUMINE2_REVISION" && \
     git -C /opt/Lumine2 checkout --detach FETCH_HEAD
 WORKDIR /opt/Lumine2/server
+COPY patches/server_director_inject.patch /tmp/server_director_inject.patch
+ARG LUMINE_DIRECTOR_INJECT=0
+RUN case "$LUMINE_DIRECTOR_INJECT" in \
+      0) ;; \
+      1) git -C /opt/Lumine2 apply --check /tmp/server_director_inject.patch && \
+         git -C /opt/Lumine2 apply /tmp/server_director_inject.patch ;; \
+      *) echo "LUMINE_DIRECTOR_INJECT must be 0 or 1" >&2; exit 1 ;; \
+    esac
 COPY --chmod=755 deploy/linux-single-gpu/start_lumine2.sh /usr/local/bin/start-lumine2
 ENTRYPOINT ["/usr/local/bin/start-lumine2"]

@@ -1,0 +1,27 @@
+diff --git a/server/sash/server.py b/server/sash/server.py
+index e1cb1d7..7d38abf 100644
+--- a/server/sash/server.py
++++ b/server/sash/server.py
+@@ -1848,7 +1848,13 @@ def _run_turn(messages: list[dict], max_tokens: int, parse_ms: float, action_onl
+                           if getattr(_state, "_include_reasoning_context", False)
+                           and _reasoning else None)
+     prepare_ms = (time.perf_counter() - t_prep) * 1000
+-    force_thinking = False if action_only else _should_force_thinking()
++    # A thought places a director's nonblank instruction in the retained SASH history.
++    content = messages[-1].get("content")
++    director_text = isinstance(content, list) and any(
++        part.get("type") == "text" and isinstance(part.get("text"), str) and part["text"].strip()
++        for part in content if isinstance(part, dict)
++    )
++    force_thinking = not action_only and (_should_force_thinking() or director_text)
+     if action_only:
+         reply, net_kv, timing = _prefill_and_decode(
+             prefill_msgs, images, max_tokens, image_wh,
+@@ -2416,6 +2422,7 @@ async def health():
+             "steps_since_thinking": _state.steps_since_thinking,
+             "force_thinking_steps": _force_thinking_steps,
+             "reasoning": _reasoning,
++            "director_inject_supported": _reasoning and not _stateless and _reasoning_history_rounds > 0,
+             "reasoning_history_rounds": _reasoning_history_rounds,
+             "action_window_frames": _action_window_frames,
+             "reasoning_rounds": (len(_state.reasoning_context.reasoning)

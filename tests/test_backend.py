@@ -9,6 +9,23 @@ from backend.app import create_app
 from backend.control import ModeSelection
 from backend.webrtc import WhepProxy
 
+_MOCK_TASK = """version: 1
+name: Mock acceptance
+cron: '0 9 * * *'
+timezone: Asia/Shanghai
+stages:
+  - name: step one
+    instruction: Walk forward
+    timeout_s: 3
+    watch:
+      thought_pattern: 沿测试场景前进
+  - name: step two
+    instruction: Return to the start
+    timeout_s: 3
+    watch:
+      thought_pattern: 沿测试场景前进
+"""
+
 
 def _read_telemetry(socket: WebSocketTestSession, *, state: str | None = None) -> dict[str, object]:
     while True:
@@ -53,8 +70,8 @@ def test_bearer_configuration_rejection_and_secret_safe_validation() -> None:
         assert response.status_code == 422
         assert "not-to-log" not in response.text
         assert client.put("/api/tasks", headers=headers, json={"yaml": "stages: ["}).status_code == 422
-        assert client.put("/api/tasks", headers=headers, json={"yaml": "stages: []"}).status_code == 200
-        assert client.get("/api/tasks", headers=headers).json()["yaml"] == "stages: []"
+        assert client.put("/api/tasks", headers=headers, json={"yaml": _MOCK_TASK}).status_code == 200
+        assert client.get("/api/tasks", headers=headers).json()["yaml"] == _MOCK_TASK
         with client.websocket_connect("/api/ws", subprotocols=["lumine", "token.test-token"]) as socket:
             assert _read_telemetry(socket)["hud_visible"] is None
             assert client.put("/api/hud", headers=headers, json={"visible": True}).status_code == 200
@@ -78,3 +95,18 @@ def test_webrtc_offer_and_session_url_are_proxied() -> None:
         assert response.headers["location"].startswith("/api/webrtc/")
         assert client.delete(response.headers["location"]).status_code == 204
     assert requests == [("POST", "/game/whep"), ("DELETE", "/game/whep/remote-session")]
+
+
+def test_queue_runs_two_real_mock_stages_and_registers_cron() -> None:
+    with TestClient(create_app(selection=ModeSelection(mode="linux", backend="mock")), base_url="http://localhost") as client:
+        assert client.put("/api/tasks", json={"yaml": _MOCK_TASK}).status_code == 200
+        assert client.post("/api/tasks/run", json={}).status_code == 202
+        deadline = monotonic() + 5
+        while (task := client.get("/api/tasks/status").json())["state"] not in {"succeeded", "failed"}:
+            assert monotonic() < deadline
+            sleep(0.02)
+        assert task["state"] == "succeeded" and task["completed_stages"] == ["step one", "step two"]
+        assert client.get("/api/telemetry").json()["state"] == "IDLE"
+        scheduled = client.post("/api/tasks/schedule", json={})
+        assert scheduled.status_code == 202 and scheduled.json()["next_run_at"]
+        assert client.post("/api/tasks/cancel").json()["state"] == "cancelled"

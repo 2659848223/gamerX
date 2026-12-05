@@ -19,6 +19,21 @@ const states: Record<string, string> = {
 
 type View = 'wizard' | 'console';
 type RunCommand = 'start' | 'pause' | 'resume' | 'takeover' | 'stop';
+type TaskCommand = 'run' | 'schedule' | 'cancel';
+
+const taskStates = {
+  idle: '就绪', queued: '等待执行', scheduled: '已调度', running: '执行中',
+  succeeded: '已完成', failed: '失败', cancelled: '已取消',
+};
+
+interface TaskStatus {
+  state: keyof typeof taskStates;
+  name: string | null;
+  stage: string | null;
+  completed_stages: string[];
+  next_run_at: string | null;
+  error: string | null;
+}
 
 function Delay({ label, value }: { label: string; value: number | null }) {
   return <div className={`delay ${value != null && value > 200 ? 'late' : ''}`} title={value != null && value > 200 ? '超过 200 ms' : undefined}>
@@ -106,6 +121,7 @@ function ControlConsole({ telemetry, job, thoughts, busy, command, openWizard, n
   const [instruction, setInstruction] = useState('');
   const [sending, setSending] = useState(false);
   const [taskYaml, setTaskYaml] = useState('');
+  const [taskStatus, setTaskStatus] = useState<TaskStatus | null>(null);
   const [savingTasks, setSavingTasks] = useState(false);
   const [tab, setTab] = useState<'tasks' | 'deployment'>('tasks');
   const stage = useRef<HTMLDivElement | null>(null);
@@ -116,12 +132,31 @@ function ControlConsole({ telemetry, job, thoughts, busy, command, openWizard, n
   const pointer = usePointerInput(stage, manual);
   const preview = useLocalPreview(!remote && telemetry.preview);
   const gameActive = ['RUNNING', 'PAUSED', 'MANUAL_TAKEOVER'].includes(telemetry.state);
+  const taskActive = taskStatus && ['queued', 'scheduled', 'running'].includes(taskStatus.state);
 
   useEffect(() => {
     const controller = new AbortController();
     void api<{ yaml: string }>('/api/tasks', 'GET', undefined, controller.signal).then((tasks) => setTaskYaml(tasks.yaml)).catch(() => null);
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (tab !== 'tasks' || savingTasks) return;
+    const pending = new AbortController();
+    let timer: number | undefined;
+    async function pollStatus() {
+      try {
+        const status = await api<TaskStatus>('/api/tasks/status', 'GET', undefined, pending.signal);
+        if (!pending.signal.aborted) setTaskStatus(status);
+      } catch {
+        if (!pending.signal.aborted) setTaskStatus(null);
+      } finally {
+        if (!pending.signal.aborted) timer = window.setTimeout(() => void pollStatus(), 1000);
+      }
+    }
+    void pollStatus();
+    return () => { pending.abort(); window.clearTimeout(timer); };
+  }, [tab, savingTasks]);
 
   const runPreflight = async () => {
     setDiagnosing(true);
@@ -149,12 +184,12 @@ function ControlConsole({ telemetry, job, thoughts, busy, command, openWizard, n
     }
   };
 
-  const saveTasks = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const changeTasks = async (action?: TaskCommand) => {
     setSavingTasks(true);
     try {
-      await api('/api/tasks', 'PUT', { yaml: taskYaml });
-      notice('任务队列已保存');
+      if (action !== 'cancel') await api('/api/tasks', 'PUT', { yaml: taskYaml });
+      if (action) setTaskStatus(await api<TaskStatus>(`/api/tasks/${action}`, 'POST', action === 'cancel' ? undefined : {}));
+      else notice('任务队列已保存');
     } catch (failure) {
       notice(describeError(failure));
     } finally {
@@ -238,9 +273,24 @@ function ControlConsole({ telemetry, job, thoughts, busy, command, openWizard, n
             <button type="button" aria-pressed={tab === 'tasks'} onClick={() => setTab('tasks')}><ClipboardList size={16} /> 任务队列</button>
             <button type="button" aria-pressed={tab === 'deployment'} onClick={() => setTab('deployment')}><Terminal size={16} /> 部署日志</button>
           </div>
-          {tab === 'tasks' ? <form className="inset-form" onSubmit={(event) => void saveTasks(event)}>
+          {tab === 'tasks' ? <form className="inset-form" onSubmit={(event) => { event.preventDefault(); void changeTasks(); }}>
             <textarea aria-label="任务队列 YAML" className="code" value={taskYaml} onChange={(event) => setTaskYaml(event.target.value)} placeholder="任务 YAML" rows={6} spellCheck={false} />
-            <button className="button compact" disabled={savingTasks} type="submit">保存任务</button>
+            <div className="actions">
+              <button className="button compact" disabled={savingTasks} type="submit">保存任务</button>
+              <button className="button compact primary" disabled={savingTasks || !!taskActive || !taskYaml.trim()} type="button" onClick={() => void changeTasks('run')}>运行</button>
+              <button className="button compact" disabled={savingTasks || !!taskActive || !taskYaml.trim()} type="button" onClick={() => void changeTasks('schedule')}>Cron 调度</button>
+              <button className="button compact" disabled={savingTasks || !taskActive} type="button" onClick={() => void changeTasks('cancel')}>取消</button>
+            </div>
+            <div className="console-mode" role="status">
+              {taskStatus ? <>
+                <strong className={`log-status ${taskStatus.state}`}>{taskStates[taskStatus.state]}</strong>
+                {taskStatus.name && <> · {taskStatus.name}</>}
+                {taskStatus.stage && <> · {taskStatus.stage}</>}
+                {taskStatus.completed_stages.length > 0 && <div>已完成 {taskStatus.completed_stages.length} 个阶段</div>}
+                {taskStatus.next_run_at && <div>下次运行 <time dateTime={taskStatus.next_run_at}>{new Date(taskStatus.next_run_at).toLocaleString()}</time></div>}
+              </> : '暂未获取任务状态'}
+            </div>
+            {taskStatus?.error && <p className="error-message" role="alert">{taskStatus.error}</p>}
           </form> : <DeploymentLog job={job} embedded />}
         </section>
       </aside>

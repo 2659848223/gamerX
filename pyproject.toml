@@ -9,6 +9,7 @@ description = "Async game observation and input control for Lumine 2"
 requires-python = ">=3.12"
 dependencies = [
     "asyncssh>=2.20,<3",
+    "croniter>=6,<7",
     "fastapi>=0.115,<1",
     "httpx>=0.28,<1",
     "keyring>=25.6,<26",
@@ -16,7 +17,10 @@ dependencies = [
     "pillow>=11",
     "pydantic>=2.10,<3",
     "PyYAML>=6,<7",
+    "regex>=2024.11",
+    "tzdata>=2025.1",
     "uvicorn[standard]>=0.34,<1",
+    "websockets>=15",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +32,8 @@ windows = [
 test = [
     "pytest>=8.3",
     "pytest-asyncio>=0.26",
+    "types-croniter>=6,<7",
+    "types-regex>=2024.11",
     "types-PyYAML>=6,<7",
 ]
 

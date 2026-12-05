@@ -12,6 +12,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/linux-single-gpu/Dockerfile.lumine2-server
+      args:
+        LUMINE_DIRECTOR_INJECT: ${LUMINE_DIRECTOR_INJECT:-0}
     network_mode: host
     init: true
     restart: unless-stopped
@@ -85,6 +87,7 @@ services:
     environment:
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
       LUMINE_API_TOKEN: ${LUMINE_API_TOKEN:-}
+      LUMINE_DIRECTOR_INJECT: ${LUMINE_DIRECTOR_INJECT:-0}
       LUMINE_MODE: linux
       LUMINE_HOST: 0.0.0.0
       LUMINE_PORT: ${LUMINE_WEBUI_PORT:-8765}

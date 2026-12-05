@@ -87,6 +87,7 @@ class Lumine2Adapter:
         reasoning_history_rounds: int = 15,
         action_window_frames: int = 120,
         bearer_token: SecretStr | None = None,
+        director_injection: bool = False,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         url = httpx.URL(base_url)
@@ -105,6 +106,8 @@ class Lumine2Adapter:
         self._idle_reset_s = idle_reset_s
         self._reasoning_history_rounds = reasoning_history_rounds
         self._action_window_frames = action_window_frames
+        self._director_injection = director_injection
+        self._director_instruction: str | None = None
         self._headers = (
             {"Authorization": f"Bearer {bearer_token.get_secret_value()}"}
             if bearer_token is not None else None
@@ -159,6 +162,16 @@ class Lumine2Adapter:
     async def reset(self) -> None:
         await self._mutate(self._reset)
 
+    async def queue_director_instruction(self, instruction: str) -> None:
+        if not self._director_injection:
+            raise ValueError("Director injection is disabled in configuration")
+        instruction = instruction.strip()
+        if not instruction or len(instruction) > 2000:
+            raise ValueError("Director instruction must contain 1–2000 characters")
+        if not (await self.health()).director_inject_supported:
+            raise ValueError("The model server does not advertise director injection support")
+        self._director_instruction = instruction
+
     async def infer(self, system_prompt: str, frame: NDArray[np.uint8]) -> ActionChunk:
         return await self._mutate(partial(self._infer, system_prompt, frame))
 
@@ -204,14 +217,19 @@ class Lumine2Adapter:
         self._metrics = self._metrics.model_copy(update={"reasoning_rounds": 0, "action_frames": 0})
         self._system_prompt = None
         self._last_completion = None
+        self._director_instruction = None
 
     async def _infer(self, system_prompt: str, frame: NDArray[np.uint8]) -> ActionChunk:
         start = perf_counter()
         image_url = await asyncio.to_thread(_frame_to_data_url, frame)
+        parts: list[dict[str, object]] = [{"type": "image_url", "image_url": {"url": image_url}}]
+        if self._director_instruction is not None:
+            parts.append({"type": "text", "text": self._director_instruction})
+            self._director_instruction = None
         payload = {
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": [{"type": "image_url", "image_url": {"url": image_url}}]},
+                {"role": "user", "content": parts},
             ],
             "max_tokens": self._max_tokens,
             "stream": self._stream,

@@ -4,6 +4,9 @@
 !core/**
 !backend
 !backend/**
+!configs
+!configs/tasks
+!configs/tasks/**
 !frontend
 !frontend/**
 !deploy

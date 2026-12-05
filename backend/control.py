@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 
 from core.agent import AgentAdapter, HealthReport, Lumine2Adapter
 from core.orchestrator import ControlLoop, ControlState
+from core.orchestrator.task_runner import TaskOrchestrator
 from core.protocol import SLICE_COUNT, ActionChunk, ActionSlice
 from core.sandbox import Frame, GameSandbox, ManualInputEvent, MockSandbox, PreflightReport
 from core.sandbox.linux_container import ContainerConfig, ContainerSandbox
@@ -42,6 +43,7 @@ class MockAgent:
 
     async def reset(self) -> None:
         self.turn = 0
+        self.director = None
 
     async def infer(self, system_prompt: str, frame: Frame) -> ActionChunk:
         self.turn += 1
@@ -92,9 +94,11 @@ class ControlHub:
         self._lock = asyncio.Lock()
         self._tunnel: TunnelManager | None = None
         self.hud_visible: bool | None = None
-        self.task_yaml = ""
+        sample = Path(__file__).resolve().parents[1] / "configs" / "tasks" / "daily_routine_example.yaml"
+        self.task_yaml = sample.read_text(encoding="utf-8") if sample.is_file() else ""
         self.selection = selection
         self.sandbox, self.agent, self.control = self._build(selection)
+        self.tasks = TaskOrchestrator(self.control, lambda: self.sandbox.last_frame)
 
     @staticmethod
     def _build(selection: ModeSelection) -> tuple[TelemetrySandbox, AgentAdapter, ControlLoop]:
@@ -115,6 +119,7 @@ class ControlHub:
                 ))
             agent = Lumine2Adapter(
                 selection.model_url or "http://127.0.0.1:8000", bearer_token=selection.model_token,
+                director_injection=os.environ.get("LUMINE_DIRECTOR_INJECT") == "1",
             )
         observed = TelemetrySandbox(inner)
         control = ControlLoop(observed, agent)
@@ -132,6 +137,7 @@ class ControlHub:
                     await agent.aclose()
                 raise
             self.sandbox, self.agent, self.control = sandbox, agent, control
+            self.tasks = TaskOrchestrator(self.control, lambda: self.sandbox.last_frame)
             self.selection = selection
             self._tunnel = tunnel
 
@@ -148,6 +154,7 @@ class ControlHub:
 
     async def _close_current(self) -> None:
         try:
+            await self.tasks.cancel()
             await self.control.stop()
         finally:
             if isinstance(self.sandbox.inner, ContainerSandbox):
@@ -167,11 +174,19 @@ class ControlHub:
         if isinstance(self.sandbox.inner, ContainerSandbox):
             await self.sandbox.inner.start_media()
 
-    def director(self, instruction: str) -> None:
+    async def director(self, instruction: str) -> None:
         if isinstance(self.agent, MockAgent):
             self.agent.director = instruction
+        elif isinstance(self.agent, Lumine2Adapter):
+            await self.agent.queue_director_instruction(instruction)
         else:
             raise ValueError("Director injection needs the Lumine 2 director integration")
+
+    async def stop(self) -> None:
+        if self.tasks.active:
+            await self.control.emergency_stop()
+            await self.tasks.cancel()
+        await self.control.stop()
 
     async def preview(self) -> bytes | None:
         frame = self.sandbox.last_frame
@@ -200,5 +215,7 @@ class ControlHub:
         }
 
     async def on_disconnect(self) -> None:
-        if self.control.state not in (ControlState.IDLE, ControlState.EMERGENCY_STOP):
+        if self.control.state not in (ControlState.IDLE, ControlState.EMERGENCY_STOP) or (
+            self.control.state is ControlState.IDLE and self.tasks.status.state in {"queued", "running"}
+        ):
             await self.control.on_disconnect()

@@ -18,6 +18,7 @@ class HealthReport(BaseModel):
     engine: str | None = None
     reasoning_rounds: int | None = None
     action_frames: int | None = None
+    director_inject_supported: bool = False
 
 
 class AgentAdapter(Protocol):

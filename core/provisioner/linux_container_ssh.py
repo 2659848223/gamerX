@@ -89,7 +89,8 @@ raise SystemExit('Timed out waiting for the authenticated Linux WebUI health end
 """
 
 _SOURCE_TREES = ("backend", "configs/tasks", "core", "deploy/linux-single-gpu", "frontend")
-_ROOT_FILES = ("pyproject.toml", ".dockerignore")
+_DIRECTOR_PATCH = "patches/server_director_inject.patch"
+_EXPLICIT_FILES = ("pyproject.toml", ".dockerignore", _DIRECTOR_PATCH)
 _PREFLIGHT_MARKER = "LUMINE_LINUX_PREFLIGHT "
 _SOURCE_EXTENSIONS = frozenset({
     ".c", ".css", ".html", ".js", ".json", ".mjs", ".py", ".sh", ".svg", ".toml", ".ts",
@@ -131,6 +132,7 @@ class LinuxDeployConfig(BaseModel):
     webui_port: int = Field(default=8765, ge=1, le=65535)
     webrtc_hosts: tuple[str, ...] = ()
     max_len: int | None = Field(default=None, ge=4096)
+    director_inject: bool = False
     bootstrap_token: SecretStr | None = None
     deployment_timeout_s: float = Field(default=3600, gt=0, allow_inf_nan=False)
     startup_timeout_s: float = Field(default=300, gt=0, allow_inf_nan=False)
@@ -216,15 +218,19 @@ class LinuxDeploymentResult(BaseModel):
 
 
 def _write_package(root: Path, destination: Path) -> None:
-    required = ("pyproject.toml", "deploy/linux-single-gpu/docker-compose.yml", "deploy/linux-single-gpu/up.sh")
+    required = (
+        "pyproject.toml", "deploy/linux-single-gpu/docker-compose.yml",
+        "deploy/linux-single-gpu/up.sh", _DIRECTOR_PATCH,
+    )
     for name in required:
         if not (root / name).is_file():
             raise ProvisionError(f"Deployment source is missing {name}")
 
     with tarfile.open(destination, "w:gz", dereference=True) as archive:
-        for name in _ROOT_FILES:
-            if (root / name).is_file() and not (root / name).is_symlink():
-                archive.add(root / name, arcname=name, recursive=False)
+        for name in _EXPLICIT_FILES:
+            path = root / name
+            if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root):
+                archive.add(path, arcname=name, recursive=False)
         for directory in _SOURCE_TREES:
             source = root / directory
             if not source.is_dir() or source.is_symlink() or not source.resolve().is_relative_to(root):
@@ -254,6 +260,7 @@ def _launch_script(config: LinuxDeployConfig, report: LinuxPreflightReport, host
         "COMPOSE_PROJECT_NAME": config.project_name,
         "LUMINE_WEBUI_PORT": str(config.webui_port),
         "LUMINE_WEBRTC_HOSTS": ",".join(config.webrtc_hosts or (host,)),
+        "LUMINE_DIRECTOR_INJECT": "1" if config.director_inject else "0",
     }
     max_len = config.max_len if config.max_len is not None else report.recommended_max_len
     if max_len is not None:

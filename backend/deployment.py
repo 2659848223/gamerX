@@ -100,6 +100,7 @@ class LinuxDeployRequest(_SSHRequest):
     webui_port: int = Field(default=8765, ge=1, le=65535)
     webrtc_hosts: tuple[str, ...] = Field(default=(), max_length=16)
     max_len: int | None = Field(default=None, ge=4096)
+    director_inject: bool = False
 
 
 class PairPrepared(BaseModel):
@@ -208,6 +209,7 @@ class DeploymentService:
         try:
             settings = request.model_dump(include={
                 "install_root", "project_name", "model_path", "webui_host", "webui_port", "webrtc_hosts", "max_len",
+                "director_inject",
             })
             config = LinuxDeployConfig.model_validate({**settings, "bootstrap_token": token})
         except ValidationError:

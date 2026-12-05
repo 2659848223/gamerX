@@ -44,30 +44,63 @@ class ControlLoop:
 
     async def start(self, system_prompt: str) -> None:
         async with self._lifecycle:
-            self._require_state(ControlState.IDLE)
-            generation = self._generation
+            await self._start_locked(system_prompt)
+
+    async def _start_locked(self, system_prompt: str) -> None:
+        self._require_state(ControlState.IDLE)
+        generation = self._generation
+        try:
+            report = await self.sandbox.preflight_check()
+            self._check_generation(generation)
+            if not report.ready:
+                failed = ", ".join(check.name for check in report.checks if not check.passed)
+                raise RuntimeError(f"sandbox preflight failed: {failed}")
+            await self.sandbox.start()
+            self._check_generation(generation)
+        except asyncio.CancelledError:
+            if self._generation == generation:
+                await self._fail(RuntimeError("sandbox startup was cancelled"))
+            raise
+        except Exception as exc:
+            if self._generation == generation:
+                await self._fail(exc)
+            raise
+        self.last_error = None
+        self._apply_prompt(system_prompt)
+
+    def _apply_prompt(self, system_prompt: str) -> None:
+        self._prompt = system_prompt
+        self.last_action = None
+        self.last_thought = None
+        self._start_workers()
+
+    async def advance_prompt(self, system_prompt: str) -> None:
+        """Release the current stage and reset SASH before adopting the next prompt."""
+        async with self._lifecycle:
+            self._require_state(ControlState.IDLE, ControlState.RUNNING, ControlState.PAUSED)
+            initial = self._state is ControlState.IDLE
+            if initial:
+                generation = self._generation
+            else:
+                release = self._suspend(ControlState.PAUSED)
+                generation = self._generation
+                await self._wait_for_release(release)
+                self._check_generation(generation)
             try:
-                report = await self.sandbox.preflight_check()
-                self._check_generation(generation)
-                if not report.ready:
-                    failed = ", ".join(check.name for check in report.checks if not check.passed)
-                    raise RuntimeError(f"sandbox preflight failed: {failed}")
-                await self.sandbox.start()
-                self._check_generation(generation)
+                await self.agent.reset()
             except asyncio.CancelledError:
                 if self._generation == generation:
-                    await self._fail(RuntimeError("sandbox startup was cancelled"))
+                    await self._fail(RuntimeError("stage reset was cancelled"))
                 raise
             except Exception as exc:
                 if self._generation == generation:
                     await self._fail(exc)
                 raise
-
-            self._prompt = system_prompt
-            self.last_action = None
-            self.last_thought = None
-            self.last_error = None
-            self._start_workers()
+            self._check_generation(generation)
+            if initial:
+                await self._start_locked(system_prompt)
+            else:
+                self._apply_prompt(system_prompt)
 
     async def pause(self) -> None:
         self._require_state(ControlState.RUNNING, ControlState.PAUSED, ControlState.MANUAL_TAKEOVER)

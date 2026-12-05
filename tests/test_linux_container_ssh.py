@@ -99,6 +99,8 @@ def _repo(root: Path) -> Path:
         "deploy/linux-single-gpu/docker-compose.yml": "services: {}",
         "deploy/linux-single-gpu/up.sh": "#!/bin/bash",
         "deploy/linux-single-gpu/udev.rules": "Rule",
+        "patches/server_director_inject.patch": "director patch",
+        "patches/local-experiment.patch": TOKEN,
         "core/__init__.py": "",
         "frontend/src/App.tsx": "export default App",
         "frontend/package-lock.json": "{}",
@@ -140,7 +142,7 @@ async def test_four_step_linux_deployment_keeps_credentials_out_of_archive_and_a
         SSHConfig(host="192.0.2.33"),
         LinuxDeployConfig(
             model_path="/srv/model dir", webui_host="2001:db8::2", webui_port=9898,
-            project_name="lumine-test", bootstrap_token=SecretStr(TOKEN),
+            project_name="lumine-test", director_inject=True, bootstrap_token=SecretStr(TOKEN),
         ),
         on_log=log,
     )
@@ -157,13 +159,14 @@ async def test_four_step_linux_deployment_keeps_credentials_out_of_archive_and_a
     assert "LUMINE_WEBRTC_HOSTS=2001:db8::2" in argv[2]
     assert "LUMINE_MODEL_DIR='/srv/model dir'" in argv[2]
     assert "LUMINE_MAX_LEN=65536" in argv[2]
+    assert "LUMINE_DIRECTOR_INJECT=1" in argv[2]
     assert "bash deploy/linux-single-gpu/up.sh" in argv[2]
     assert "/api/health" in argv[2]
     assert TOKEN not in "\n".join(connection.commands)
     assert set(connection.archive_members) == {
         "pyproject.toml", ".dockerignore", "deploy/linux-single-gpu/docker-compose.yml",
         "deploy/linux-single-gpu/up.sh", "deploy/linux-single-gpu/udev.rules", "core/__init__.py",
-        "frontend/src/App.tsx", "frontend/package-lock.json",
+        "frontend/src/App.tsx", "frontend/package-lock.json", "patches/server_director_inject.patch",
     }
 
 
