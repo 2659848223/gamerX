@@ -26,6 +26,7 @@ class ControlLoop:
         self.sandbox = sandbox
         self.agent = agent
         self.last_action: ActionChunk | None = None
+        self.last_thought: str | None = None
         self.last_error: Exception | None = None
         self._state = ControlState.IDLE
         self._prompt = ""
@@ -64,6 +65,7 @@ class ControlLoop:
 
             self._prompt = system_prompt
             self.last_action = None
+            self.last_thought = None
             self.last_error = None
             self._start_workers()
 
@@ -259,6 +261,8 @@ class ControlLoop:
             actions.task_done()
             if loop.time() - received_at < STEP_SECONDS:
                 self.last_action = chunk
+                if chunk.thought is not None:
+                    self.last_thought = chunk.thought
                 await self.sandbox.execute_action_chunk(chunk)
             if self._generation != generation:
                 return

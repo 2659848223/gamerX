@@ -1,10 +1,9 @@
 FROM node:24-bookworm-slim AS frontend
-WORKDIR /src
-COPY . .
-RUN mkdir -p /webui && \
-    if [ -f frontend/package.json ]; then \
-      cd frontend && npm ci --no-audit --no-fund && npm run build && cp -a dist/. /webui/; \
-    fi
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend ./
+RUN npm run build
 
 FROM bluenviron/mediamtx:1.21.3 AS mediamtx
 
@@ -23,9 +22,8 @@ WORKDIR /opt/lumine-pilot
 COPY pyproject.toml ./
 COPY core ./core
 COPY backend ./backend
-COPY desktop ./desktop
 RUN pip install --no-cache-dir .
-COPY --from=frontend /webui/ ./frontend/dist/
+COPY --from=frontend /src/frontend/dist/ ./frontend/dist/
 COPY --from=mediamtx /mediamtx /usr/local/bin/mediamtx
 COPY deploy/linux-single-gpu/mediamtx.yml /etc/mediamtx.yml
 COPY --chmod=755 deploy/linux-single-gpu/start_orchestrator.sh /usr/local/bin/start-orchestrator

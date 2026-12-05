@@ -4,8 +4,6 @@
 !core/**
 !backend
 !backend/**
-!desktop
-!desktop/**
 !frontend
 !frontend/**
 !deploy
