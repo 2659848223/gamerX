@@ -33,7 +33,7 @@ bash deploy/linux-single-gpu/up.sh
 | 2 Windows、隧道与 Colab | `af19599` | 81 项测试、Notebook JSON、Bash 和类型检查 |
 | 3 Linux 单卡容器 | `c42c1f0` | 88 项测试、Compose、Bash 与 MediaMTX 配置 |
 | 4 FastAPI 与 React | `08253dd` | 95 项测试、TypeScript 与 Vite 生产构建、双模式 Mock |
-| 5 任务编排、Watcher 与导演 | `feat(m5)` | 全量回归、上游补丁和生产构建联调 |
+| 5 任务编排、Watcher 与导演 | `a0a69fc` | 全量回归、上游补丁和生产构建联调 |
 
 ## 最终自动化结果
 
