@@ -728,11 +728,11 @@ public partial class MainWindow : Window
         var icon = game.RunMode != GameRunMode.Hosted ? GetExeIcon(game.ExecutablePath) : null;
         var box = new Border
         {
-            Width = 40,
-            Height = 40,
-            CornerRadius = new CornerRadius(9),
-            Background = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)),
-            BorderBrush = (Brush)FindResource("BorderSubtle"),
+            Width = 42,
+            Height = 42,
+            CornerRadius = new CornerRadius(11),
+            Background = icon != null ? new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)) : (Brush)FindResource("AccentSoftBg"),
+            BorderBrush = icon != null ? (Brush)FindResource("BorderSubtle") : (Brush)FindResource("AccentSoftBorder"),
             BorderThickness = new Thickness(1),
             Margin = new Thickness(0, 0, 14, 0),
             VerticalAlignment = VerticalAlignment.Center
@@ -755,9 +755,9 @@ public partial class MainWindow : Window
             box.Child = new TextBlock
             {
                 Text = initial,
-                FontSize = 15,
+                FontSize = 15.5,
                 FontWeight = FontWeights.Bold,
-                Foreground = (Brush)FindResource("TextSecondary"),
+                Foreground = (Brush)FindResource("AccentSoftText"),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -787,9 +787,9 @@ public partial class MainWindow : Window
         {
             var card = new Border
             {
-                Style = (Style)FindResource("CardStyle"),
-                Padding = new Thickness(16, 14, 16, 14),
-                Margin = new Thickness(0, 0, 0, 10)
+                Style = (Style)FindResource("InteractiveCardStyle"),
+                Padding = new Thickness(18, 15, 18, 15),
+                Margin = new Thickness(0, 0, 0, 12)
             };
 
             var dock = new DockPanel();
@@ -1458,11 +1458,11 @@ public partial class MainWindow : Window
 
     private Border MakeKeyCap(string text, bool active) => new()
     {
-        Background = active ? (Brush)FindResource("AccentBrush") : new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)),
-        BorderBrush = (Brush)FindResource("BorderSubtle"),
+        Background = active ? (Brush)FindResource("AccentGradient") : new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)),
+        BorderBrush = active ? Brushes.Transparent : (Brush)FindResource("BorderSubtle"),
         BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(6),
-        Padding = new Thickness(10, 4, 10, 4),
+        CornerRadius = new CornerRadius(7),
+        Padding = new Thickness(11, 4, 11, 4),
         Margin = new Thickness(0, 0, 6, 0),
         Child = new TextBlock
         {
@@ -1521,9 +1521,9 @@ public partial class MainWindow : Window
         {
             var card = new Border
             {
-                Style = (Style)FindResource("CardStyle"),
-                Padding = new Thickness(16, 14, 16, 14),
-                Margin = new Thickness(0, 0, 0, 10)
+                Style = (Style)FindResource("InteractiveCardStyle"),
+                Padding = new Thickness(18, 15, 18, 15),
+                Margin = new Thickness(0, 0, 0, 12)
             };
 
             var dock = new DockPanel();
@@ -2443,12 +2443,9 @@ public partial class MainWindow : Window
 
             var localRow = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)),
-                BorderBrush = (Brush)FindResource("BorderSubtle"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(14, 10, 12, 10),
-                Margin = new Thickness(0, 0, 0, 8),
+                Style = (Style)FindResource("StatusTileStyle"),
+                Padding = new Thickness(16, 12, 14, 12),
+                Margin = new Thickness(0, 0, 0, 10),
                 ToolTip = localTip
             };
 
@@ -2552,12 +2549,9 @@ public partial class MainWindow : Window
 
             var row = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)),
-                BorderBrush = (Brush)FindResource("BorderSubtle"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(14, 10, 12, 10),
-                Margin = new Thickness(0, 0, 0, 8),
+                Style = (Style)FindResource("StatusTileStyle"),
+                Padding = new Thickness(16, 12, 14, 12),
+                Margin = new Thickness(0, 0, 0, 10),
                 ToolTip = string.IsNullOrWhiteSpace(status.Detail) ? null : status.Detail
             };
 

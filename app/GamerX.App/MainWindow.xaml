@@ -7,21 +7,25 @@
         Background="{StaticResource CanvasBg}"
         Foreground="{StaticResource TextPrimary}"
         FontFamily="{StaticResource AppFont}"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType">
 
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="10"/>
+        <WindowChrome CaptionHeight="56" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="12"/>
     </WindowChrome.WindowChrome>
 
     <Border BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" Background="{StaticResource CanvasBg}">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="54"/>
+                <RowDefinition Height="58"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
             <!-- Top Horizontal Navigation & Title Bar -->
-            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="18,0,10,0">
+            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="20,0,12,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -29,18 +33,34 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,26,0">
-                        <Border Width="28" Height="28" CornerRadius="7" Background="#111827" Margin="0,0,9,0">
-                            <TextBlock Text="G" FontSize="14" FontWeight="Bold" FontFamily="{StaticResource MonoFont}" Foreground="White"
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,28,0">
+                        <Border Width="30" Height="30" CornerRadius="9" Background="{StaticResource AccentGradient}"
+                                Effect="{StaticResource PillShadow}" Margin="0,0,10,0">
+                            <TextBlock Text="G" FontSize="14.5" FontWeight="Bold" FontFamily="{StaticResource MonoFont}" Foreground="White"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <TextBlock Text="gamerX" FontSize="15.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                        <TextBlock Text="gamerX" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <RadioButton x:Name="TabGames" Content="游戏管理" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" IsChecked="True" Checked="OnTabChanged"/>
-                        <RadioButton x:Name="TabTasks" Content="任务提示词" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" Checked="OnTabChanged"/>
-                        <RadioButton x:Name="TabSettings" Content="设置" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" Checked="OnTabChanged"/>
+                        <RadioButton x:Name="TabGames" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" IsChecked="True" Checked="OnTabChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7FC;" FontSize="13" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                <TextBlock Text="游戏管理" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="TabTasks" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" Checked="OnTabChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F2;" FontSize="13" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                <TextBlock Text="任务提示词" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="TabSettings" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" Checked="OnTabChanged">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" FontSize="13" VerticalAlignment="Center" Margin="0,1,7,0"/>
+                                <TextBlock Text="设置" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
                     </StackPanel>
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
@@ -134,7 +154,8 @@
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
-                                <Border x:Name="PreviewSurface" Grid.Row="0" Style="{StaticResource CardStyle}" Padding="0" ClipToBounds="True" Background="#0F1117"
+                                <Border x:Name="PreviewSurface" Grid.Row="0" Style="{StaticResource CardStyle}" Padding="0" ClipToBounds="True" Background="#0B1120"
+                                        BorderBrush="#1E293B"
                                         Focusable="True"
                                         MouseMove="OnPreviewMouseMove"
                                         MouseDown="OnPreviewMouseDown"
@@ -145,9 +166,14 @@
                                     <Grid>
                                         <Image x:Name="PreviewImage" Stretch="Uniform"/>
                                         <StackPanel x:Name="PreviewPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                                            <TextBlock Text="实时画面" FontSize="16" FontWeight="SemiBold" Foreground="#CBD5E1" HorizontalAlignment="Center"/>
+                                            <Border Width="52" Height="52" CornerRadius="14" Background="#162033" BorderBrush="#26344C" BorderThickness="1"
+                                                    HorizontalAlignment="Center" Margin="0,0,0,14">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7F4;" FontSize="22" Foreground="#60A5FA"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <TextBlock Text="实时画面" FontSize="16" FontWeight="SemiBold" Foreground="#E2E8F0" HorizontalAlignment="Center"/>
                                             <TextBlock x:Name="PreviewHintText" Text="在右侧输入提示词并点击「启动」，画面将在此实时显示"
-                                                       FontSize="12.5" Foreground="#64748B" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                                                       FontSize="12.5" Foreground="#94A3B8" Margin="0,6,0,0" HorizontalAlignment="Center"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -209,7 +235,7 @@
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
                                             <TextBlock Text="模型心理活动" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" DockPanel.Dock="Left"/>
-                                            <Button Content="清空" Style="{StaticResource SecondaryButton}" Padding="8,3" FontSize="11.5" DockPanel.Dock="Right" Click="OnClearThoughtsClick"/>
+                                            <Button Content="清空" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" DockPanel.Dock="Right" Click="OnClearThoughtsClick"/>
                                         </DockPanel>
                                         <TextBox x:Name="ThoughtLogBox" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap"
                                                  VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
@@ -402,7 +428,7 @@
                             <StackPanel>
                                 <TextBlock Text="核心组件状态" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
                                 <UniformGrid Columns="2" Rows="2">
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,6,6">
+                                    <Border Style="{StaticResource StatusTileStyle}" Margin="0,0,6,6">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <Border x:Name="LocalCompGpuDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -411,7 +437,7 @@
                                             <TextBlock x:Name="LocalCompGpuText" Text="检测中..." FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="6,0,0,6">
+                                    <Border Style="{StaticResource StatusTileStyle}" Margin="6,0,0,6">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <Border x:Name="LocalCompDxgiDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -420,7 +446,7 @@
                                             <TextBlock x:Name="LocalCompDxgiText" Text="检测中..." FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,6,6,0">
+                                    <Border Style="{StaticResource StatusTileStyle}" Margin="0,6,6,0">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <Border x:Name="LocalCompDisplayDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -429,7 +455,7 @@
                                             <TextBlock x:Name="LocalCompDisplayText" Text="检测中..." FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="6,6,0,0">
+                                    <Border Style="{StaticResource StatusTileStyle}" Margin="6,6,0,0">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <Border x:Name="LocalCompModelDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -615,7 +641,7 @@
                             <StackPanel>
                                 <TextBlock Text="核心组件状态" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
                                 <UniformGrid Columns="2" Rows="2">
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,6,6">
+                                    <Border Style="{StaticResource StatusTileStyle}" Margin="0,0,6,6">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <Border x:Name="ServerCompConnDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -624,7 +650,7 @@
                                             <TextBlock x:Name="ServerCompConnText" Text="未连接" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="6,0,0,6">
+                                    <Border Style="{StaticResource StatusTileStyle}" Margin="6,0,0,6">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <Border x:Name="ServerCompGpuDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -633,7 +659,7 @@
                                             <TextBlock x:Name="ServerCompGpuText" Text="待连接检测" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,6,6,0">
+                                    <Border Style="{StaticResource StatusTileStyle}" Margin="0,6,6,0">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <Border x:Name="ServerCompCoreDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -642,7 +668,7 @@
                                             <TextBlock x:Name="ServerCompCoreText" Text="待连接检测" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </Border>
-                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="6,6,0,0">
+                                    <Border Style="{StaticResource StatusTileStyle}" Margin="6,6,0,0">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <Border x:Name="ServerCompStackDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
