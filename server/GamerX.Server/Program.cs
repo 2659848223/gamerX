@@ -76,6 +76,7 @@ app.MapGet("/api/info", async (
         SupportsSplit = true,
         KvCacheType = store.Config.KvCacheType,
         NUbatch = store.Config.NUbatch,
+        NGpuLayers = store.Config.NGpuLayers,
         Temperature = store.Config.Temperature,
         TopP = store.Config.TopP
     });
@@ -85,6 +86,7 @@ app.MapGet("/api/config/inference", (ServerStorageService store) => Results.Ok(n
 {
     kvCacheType = store.Config.KvCacheType,
     nUbatch = store.Config.NUbatch,
+    nGpuLayers = store.Config.NGpuLayers,
     temperature = store.Config.Temperature,
     topP = store.Config.TopP
 }));
@@ -95,7 +97,7 @@ app.MapPost("/api/config/inference", (
     NativeLumineEngine native,
     LinuxEnvProvisioner provisioner) =>
 {
-    bool needsReload = store.UpdateInferenceConfig(payload.KvCacheType, payload.NUbatch, payload.Temperature, payload.TopP);
+    bool needsReload = store.UpdateInferenceConfig(payload.KvCacheType, payload.NUbatch, payload.Temperature, payload.TopP, payload.NGpuLayers);
     if (native.IsModelLoaded && !needsReload)
     {
         native.SetSampling(store.Config.Temperature, store.Config.TopP);
@@ -110,6 +112,7 @@ app.MapPost("/api/config/inference", (
         reloading = needsReload && payload.ReloadIfNeeded && OperatingSystem.IsLinux(),
         kvCacheType = store.Config.KvCacheType,
         nUbatch = store.Config.NUbatch,
+        nGpuLayers = store.Config.NGpuLayers,
         temperature = store.Config.Temperature,
         topP = store.Config.TopP
     });

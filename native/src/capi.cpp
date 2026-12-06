@@ -133,7 +133,7 @@ int32_t gx_engine_load_model(
     size_t err_buf_size) {
     return gx_engine_load_model_ex(
         engine, model_path, mmproj_path, n_gpu_layers, n_ctx, flash_attn,
-        "f16", 1024, 0.0f, 0.95f, err_buf, err_buf_size);
+        "f16", 1024, 0.7f, 0.95f, err_buf, err_buf_size);
 }
 
 int32_t gx_engine_load_model_ex(

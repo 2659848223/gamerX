@@ -17,7 +17,8 @@ public sealed class ServerConfig
     public bool AutoBootstrap { get; set; } = true;
     public string KvCacheType { get; set; } = "f16";
     public int NUbatch { get; set; } = 1024;
-    public float Temperature { get; set; } = 0.0f;
+    public int NGpuLayers { get; set; } = 99;
+    public float Temperature { get; set; } = 0.7f;
     public float TopP { get; set; } = 0.95f;
 }
 
@@ -43,7 +44,8 @@ public sealed class ServerInfoResponse
     public bool SupportsSplit { get; set; } = true;
     public string KvCacheType { get; set; } = "f16";
     public int NUbatch { get; set; } = 1024;
-    public float Temperature { get; set; } = 0.0f;
+    public int NGpuLayers { get; set; } = 99;
+    public float Temperature { get; set; } = 0.7f;
     public float TopP { get; set; } = 0.95f;
 }
 
@@ -51,6 +53,7 @@ public sealed class UpdateInferenceConfigPayload
 {
     public string? KvCacheType { get; set; }
     public int? NUbatch { get; set; }
+    public int? NGpuLayers { get; set; }
     public float? Temperature { get; set; }
     public float? TopP { get; set; }
     public bool ReloadIfNeeded { get; set; } = true;

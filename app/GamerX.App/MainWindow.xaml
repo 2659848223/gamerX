@@ -370,160 +370,30 @@
                     </Border>
                 </Grid>
 
-                <!-- ==================== TAB 3: 设置（本机环境 + 核心 + 按键映射组 + 服务器） ==================== -->
+                <!-- ==================== TAB 3: 设置（核心 [本机 + 远端服务器] + 按键映射组） ==================== -->
                 <Grid x:Name="PageSettings" Visibility="Collapsed">
                     <ScrollViewer x:Name="SettingsMainView" VerticalScrollBarVisibility="Auto">
                         <StackPanel MaxWidth="820" HorizontalAlignment="Center" Width="820">
-                            <!-- Section 1: 本机环境（最上方） -->
-                            <Border Style="{StaticResource CardStyle}" Padding="16,12" Margin="0,0,0,14">
-                                <DockPanel LastChildFill="False">
-                                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="本机环境" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="EnvSummaryText" Text="正在检测..." VerticalAlignment="Center"
-                                                   FontSize="12" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}"/>
-                                    </StackPanel>
-                                    <Button DockPanel.Dock="Right" Content="刷新" Style="{StaticResource SecondaryButton}"
-                                            Padding="10,4" FontSize="11.5" Click="OnPreflightClick"/>
-                                </DockPanel>
-                            </Border>
-
-                            <!-- Section 2: 核心（统一选择与下载、合并下载/暂停、平时隐藏进度条） -->
-                            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <TextBlock Text="核心" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,14"/>
-
-                                    <Grid Margin="0,0,0,12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="78"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="仓库地址" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="13"/>
-                                        <TextBox x:Name="RepoUrlBox" Grid.Column="1" Text="https://huggingface.co/AtomicChat/Lumine2-GGUF" FontFamily="{StaticResource MonoFont}"/>
-                                        <Button x:Name="RefreshRemoteButton" Grid.Column="2" Content="刷新" Style="{StaticResource SecondaryButton}"
-                                                Margin="8,0,0,0" Click="OnRefreshRemoteModelsClick"/>
-                                    </Grid>
-
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="78"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="当前核心" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="13"/>
-                                        <ComboBox x:Name="UnifiedModelCombo" Grid.Column="1" Height="34" Padding="10,6"
-                                                  FontFamily="{StaticResource MonoFont}" FontSize="12"
-                                                  Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
-                                                  BorderBrush="{StaticResource BorderStrong}"
-                                                  SelectionChanged="OnUnifiedModelChanged"/>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0">
-                                            <Button x:Name="ModelActionButton" Content="下载" Style="{StaticResource PrimaryButton}"
-                                                    Margin="0,0,6,0" Click="OnModelActionClick"/>
-                                            <Button x:Name="DeleteModelButton" Content="删除" Style="{StaticResource SecondaryButton}"
-                                                    Visibility="Collapsed" Click="OnDeleteModelClick"/>
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="78"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="视觉投影" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="13"/>
-                                        <ComboBox x:Name="UnifiedProjectorCombo" Grid.Column="1" Height="34" Padding="10,6"
-                                                  FontFamily="{StaticResource MonoFont}" FontSize="12"
-                                                  Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
-                                                  BorderBrush="{StaticResource BorderStrong}"
-                                                  SelectionChanged="OnUnifiedProjectorChanged"/>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0">
-                                            <Button x:Name="ProjectorActionButton" Content="下载" Style="{StaticResource PrimaryButton}"
-                                                    Margin="0,0,6,0" Click="OnProjectorActionClick"/>
-                                            <Button x:Name="DeleteProjectorButton" Content="删除" Style="{StaticResource SecondaryButton}"
-                                                    Visibility="Collapsed" Click="OnDeleteProjectorClick"/>
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <!-- Progress Bar: ONLY visible while downloading -->
-                                    <Border x:Name="DownloadProgressCard" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}"
-                                            BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,12,0,0">
-                                        <StackPanel>
-                                            <ProgressBar x:Name="DownloadProgressBar" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,5"/>
-                                            <TextBlock x:Name="DownloadStatusText" Text=""
-                                                       FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" FontSize="11.5"/>
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Section 2.5: 推理参数 -->
+                            <!-- Section 1: 核心（默认包含不可删除的本机核心 + 远端服务器） -->
                             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,12">
                                         <StackPanel DockPanel.Dock="Left">
-                                            <TextBlock Text="推理参数" FontSize="15" FontWeight="SemiBold"/>
-                                            <TextBlock x:Name="InferenceConfigStatusText" Text="适用于本机核心与已连接远端服务器" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
+                                            <TextBlock Text="核心" FontSize="15" FontWeight="SemiBold"/>
+                                            <TextBlock Text="统一管理本机与远端推理核心；点击条目可配置模型、KV、温度、Top-P 与显卡" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
                                         </StackPanel>
-                                        <Button x:Name="ApplyInferenceSettingsButton" DockPanel.Dock="Right" Content="保存并应用" Style="{StaticResource PrimaryButton}"
-                                                VerticalAlignment="Center" Click="OnApplyInferenceSettingsClick"/>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="CancelServerDeleteButton" Content="取消" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Margin="0,0,8,0" Click="OnCancelServerDeleteClick"/>
+                                            <Button x:Name="DeleteServersButton" Content="删除" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnDeleteServersClick"/>
+                                            <Button x:Name="AddServerButton" Content="+ 添加服务器" Style="{StaticResource PrimaryButton}" Click="OnAddServerClick"/>
+                                        </StackPanel>
                                     </DockPanel>
-
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="52"/>
-                                            <ColumnDefinition Width="18"/>
-                                            <ColumnDefinition Width="72"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="52"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Temperature" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
-                                        <Slider x:Name="TemperatureSlider" Grid.Column="1" Minimum="0" Maximum="1.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                                Value="0" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
-                                        <TextBlock x:Name="TemperatureValueText" Grid.Column="2" Text="0.00" VerticalAlignment="Center" HorizontalAlignment="Right"
-                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
-                                        <TextBlock Grid.Column="4" Text="Top-P" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
-                                        <Slider x:Name="TopPSlider" Grid.Column="5" Minimum="0.1" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                                Value="0.95" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
-                                        <TextBlock x:Name="TopPValueText" Grid.Column="6" Text="0.95" VerticalAlignment="Center" HorizontalAlignment="Right"
-                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
-                                    </Grid>
-
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="96"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="18"/>
-                                            <ColumnDefinition Width="72"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="KV Cache" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
-                                        <ComboBox x:Name="KvCacheTypeCombo" Grid.Column="1" Height="34" Padding="10,6"
-                                                  FontFamily="{StaticResource MonoFont}" FontSize="12"
-                                                  Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
-                                                  BorderBrush="{StaticResource BorderStrong}">
-                                            <ComboBoxItem Content="F16" Tag="f16"/>
-                                            <ComboBoxItem Content="BF16" Tag="bf16"/>
-                                            <ComboBoxItem Content="FP8 (E4M3)" Tag="fp8"/>
-                                            <ComboBoxItem Content="Q8_0" Tag="q8_0"/>
-                                            <ComboBoxItem Content="Q4_0" Tag="q4_0"/>
-                                        </ComboBox>
-                                        <TextBlock Grid.Column="3" Text="uBatch" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
-                                        <ComboBox x:Name="NUbatchCombo" Grid.Column="4" Height="34" Padding="10,6"
-                                                  FontFamily="{StaticResource MonoFont}" FontSize="12"
-                                                  Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
-                                                  BorderBrush="{StaticResource BorderStrong}">
-                                            <ComboBoxItem Content="512" Tag="512"/>
-                                            <ComboBoxItem Content="1024" Tag="1024"/>
-                                            <ComboBoxItem Content="2048" Tag="2048"/>
-                                        </ComboBox>
-                                    </Grid>
+                                    <StackPanel x:Name="ServersCardsPanel"/>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Section 3: 按键映射组 -->
-                            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                            <!-- Section 2: 按键映射组 -->
+                            <Border Style="{StaticResource CardStyle}">
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,12">
                                         <StackPanel DockPanel.Dock="Left">
@@ -539,25 +409,212 @@
                                     <StackPanel x:Name="KeymapsCardsPanel"/>
                                 </StackPanel>
                             </Border>
-
-                            <!-- Section 4: 服务器 -->
-                            <Border Style="{StaticResource CardStyle}">
-                                <StackPanel>
-                                    <DockPanel LastChildFill="False" Margin="0,0,0,12">
-                                        <StackPanel DockPanel.Dock="Left">
-                                            <TextBlock Text="服务器" FontSize="15" FontWeight="SemiBold"/>
-                                            <TextBlock Text="管理远端服务器地址与访问令牌" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button x:Name="CancelServerDeleteButton" Content="取消" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Margin="0,0,8,0" Click="OnCancelServerDeleteClick"/>
-                                            <Button x:Name="DeleteServersButton" Content="删除" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnDeleteServersClick"/>
-                                            <Button x:Name="AddServerButton" Content="+ 添加服务器" Style="{StaticResource PrimaryButton}" Click="OnAddServerClick"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                    <StackPanel x:Name="ServersCardsPanel"/>
-                                </StackPanel>
-                            </Border>
                         </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Local Core Detail / Editor Sub-Page -->
+                    <ScrollViewer x:Name="LocalCoreEditorView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="740" Width="740" HorizontalAlignment="Center" Margin="0,0,0,16">
+                        <DockPanel LastChildFill="False" Margin="0,0,0,14">
+                            <Button DockPanel.Dock="Left" Content="← 返回设置" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToSettingsClick"/>
+                            <TextBlock DockPanel.Dock="Left" Text="本机核心" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                            <Button DockPanel.Dock="Right" Content="刷新检测" Style="{StaticResource SecondaryButton}" Padding="10,5" FontSize="12" Click="OnPreflightClick"/>
+                        </DockPanel>
+
+                        <!-- Local Component Status Strip -->
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14" Padding="16,14">
+                            <StackPanel>
+                                <TextBlock Text="核心组件状态" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <UniformGrid Columns="2" Rows="2">
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,6,6">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Border x:Name="LocalCompGpuDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                <TextBlock Text="显卡 / CUDA" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="LocalCompGpuText" Text="检测中..." FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="6,0,0,6">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Border x:Name="LocalCompDxgiDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                <TextBlock Text="DXGI 抓屏" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="LocalCompDxgiText" Text="检测中..." FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,6,6,0">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Border x:Name="LocalCompDisplayDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                <TextBlock Text="显示与指针" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="LocalCompDisplayText" Text="检测中..." FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="6,6,0,0">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Border x:Name="LocalCompModelDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                <TextBlock Text="本地推理核心" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="LocalCompModelText" Text="未下载模型" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Local Model & Projector -->
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="模型与视觉投影" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,12"/>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="78"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="仓库地址" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <TextBox x:Name="RepoUrlBox" Grid.Column="1" Text="https://huggingface.co/AtomicChat/Lumine2-GGUF" FontFamily="{StaticResource MonoFont}"/>
+                                    <Button x:Name="RefreshRemoteButton" Grid.Column="2" Content="刷新" Style="{StaticResource SecondaryButton}"
+                                            Margin="8,0,0,0" Click="OnRefreshRemoteModelsClick"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="78"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="当前核心" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <ComboBox x:Name="UnifiedModelCombo" Grid.Column="1" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}"
+                                              SelectionChanged="OnUnifiedModelChanged"/>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0">
+                                        <Button x:Name="ModelActionButton" Content="下载" Style="{StaticResource PrimaryButton}"
+                                                Margin="0,0,6,0" Click="OnModelActionClick"/>
+                                        <Button x:Name="DeleteModelButton" Content="删除" Style="{StaticResource SecondaryButton}"
+                                                Visibility="Collapsed" Click="OnDeleteModelClick"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="78"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="视觉投影" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <ComboBox x:Name="UnifiedProjectorCombo" Grid.Column="1" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}"
+                                              SelectionChanged="OnUnifiedProjectorChanged"/>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0">
+                                        <Button x:Name="ProjectorActionButton" Content="下载" Style="{StaticResource PrimaryButton}"
+                                                Margin="0,0,6,0" Click="OnProjectorActionClick"/>
+                                        <Button x:Name="DeleteProjectorButton" Content="删除" Style="{StaticResource SecondaryButton}"
+                                                Visibility="Collapsed" Click="OnDeleteProjectorClick"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border x:Name="DownloadProgressCard" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}"
+                                        BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <ProgressBar x:Name="DownloadProgressBar" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,5"/>
+                                        <TextBlock x:Name="DownloadStatusText" Text=""
+                                                   FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" FontSize="11.5"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Local Inference Params & GPU -->
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="推理参数与显卡" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,12"/>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="86"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="计算设备" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <ComboBox x:Name="LocalGpuModeCombo" Grid.Column="1" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}">
+                                        <ComboBoxItem Content="GPU 全部卸载 (99 层)" Tag="99"/>
+                                        <ComboBoxItem Content="仅 CPU 运行 (0 层)" Tag="0"/>
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="86"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="68"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="KV Cache" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <ComboBox x:Name="KvCacheTypeCombo" Grid.Column="1" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}">
+                                        <ComboBoxItem Content="F16" Tag="f16"/>
+                                        <ComboBoxItem Content="BF16" Tag="bf16"/>
+                                        <ComboBoxItem Content="FP8 (E4M3)" Tag="fp8"/>
+                                        <ComboBoxItem Content="Q8_0" Tag="q8_0"/>
+                                        <ComboBoxItem Content="Q4_0" Tag="q4_0"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="3" Text="uBatch" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <ComboBox x:Name="NUbatchCombo" Grid.Column="4" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}">
+                                        <ComboBoxItem Content="512" Tag="512"/>
+                                        <ComboBoxItem Content="1024" Tag="1024"/>
+                                        <ComboBoxItem Content="2048" Tag="2048"/>
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="86"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="68"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Temperature" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <Slider x:Name="TemperatureSlider" Grid.Column="1" Minimum="0" Maximum="1.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            Value="0.7" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
+                                    <TextBlock x:Name="TemperatureValueText" Grid.Column="2" Text="0.70" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                               FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                    <TextBlock Grid.Column="4" Text="Top-P" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <Slider x:Name="TopPSlider" Grid.Column="5" Minimum="0.1" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            Value="0.95" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
+                                    <TextBlock x:Name="TopPValueText" Grid.Column="6" Text="0.95" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                               FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock x:Name="InferenceConfigStatusText" Text="" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="2,0,2,12" TextWrapping="Wrap"/>
+
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="ApplyInferenceSettingsButton" Content="保存并应用" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnApplyInferenceSettingsClick"/>
+                            <Button Content="返回" Style="{StaticResource SecondaryButton}" Click="OnBackToSettingsClick"/>
+                        </StackPanel>
+                    </StackPanel>
                     </ScrollViewer>
 
                     <!-- Creator Mode Keymap Group Editor Sub-Page -->
@@ -599,11 +656,57 @@
 
                     <!-- Add / Edit Server Sub-Page -->
                     <ScrollViewer x:Name="ServerEditorView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                    <StackPanel MaxWidth="720" Width="720" HorizontalAlignment="Center" Margin="0,0,0,16">
+                    <StackPanel MaxWidth="740" Width="740" HorizontalAlignment="Center" Margin="0,0,0,16">
                         <DockPanel LastChildFill="False" Margin="0,0,0,14">
                             <Button DockPanel.Dock="Left" Content="← 返回设置" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToSettingsClick"/>
                             <TextBlock x:Name="ServerEditorTitle" DockPanel.Dock="Left" Text="添加服务器" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                            <Button x:Name="ServerRefreshStatusButton" DockPanel.Dock="Right" Content="刷新状态" Style="{StaticResource SecondaryButton}" Padding="10,5" FontSize="12" Click="OnServerRefreshStatusClick"/>
                         </DockPanel>
+
+                        <!-- Section 0: Remote Core Component Status -->
+                        <Border x:Name="ServerComponentsCard" Style="{StaticResource CardStyle}" Margin="0,0,0,14" Padding="16,14">
+                            <StackPanel>
+                                <TextBlock Text="核心组件状态" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <UniformGrid Columns="2" Rows="2">
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,6,6">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Border x:Name="ServerCompConnDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                <TextBlock Text="连接通道" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="ServerCompConnText" Text="未连接" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="6,0,0,6">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Border x:Name="ServerCompGpuDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                <TextBlock Text="远端显卡" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="ServerCompGpuText" Text="待连接检测" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,6,6,0">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Border x:Name="ServerCompCoreDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                <TextBlock Text="推理核心" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="ServerCompCoreText" Text="待连接检测" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="6,6,0,0">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <Border x:Name="ServerCompStackDot" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                <TextBlock Text="运行模式栈" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="ServerCompStackText" Text="待连接检测" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
 
                         <!-- Section 1: Connection -->
                         <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
@@ -768,6 +871,80 @@
                                                    FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}" FontSize="11.5" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Section 3: Server Inference Params & GPU -->
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="推理参数与显卡" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,12"/>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="86"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="计算设备" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <ComboBox x:Name="ServerGpuModeCombo" Grid.Column="1" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}">
+                                        <ComboBoxItem Content="GPU 全部卸载 (99 层)" Tag="99"/>
+                                        <ComboBoxItem Content="仅 CPU 运行 (0 层)" Tag="0"/>
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="86"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="68"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="KV Cache" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <ComboBox x:Name="ServerKvCacheTypeCombo" Grid.Column="1" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}">
+                                        <ComboBoxItem Content="F16" Tag="f16"/>
+                                        <ComboBoxItem Content="BF16" Tag="bf16"/>
+                                        <ComboBoxItem Content="FP8 (E4M3)" Tag="fp8"/>
+                                        <ComboBoxItem Content="Q8_0" Tag="q8_0"/>
+                                        <ComboBoxItem Content="Q4_0" Tag="q4_0"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="3" Text="uBatch" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <ComboBox x:Name="ServerNUbatchCombo" Grid.Column="4" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}">
+                                        <ComboBoxItem Content="512" Tag="512"/>
+                                        <ComboBoxItem Content="1024" Tag="1024"/>
+                                        <ComboBoxItem Content="2048" Tag="2048"/>
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="86"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="68"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Temperature" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <Slider x:Name="ServerTemperatureSlider" Grid.Column="1" Minimum="0" Maximum="1.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            Value="0.7" VerticalAlignment="Center" ValueChanged="OnServerInferenceSliderChanged"/>
+                                    <TextBlock x:Name="ServerTemperatureValueText" Grid.Column="2" Text="0.70" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                               FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                    <TextBlock Grid.Column="4" Text="Top-P" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                    <Slider x:Name="ServerTopPSlider" Grid.Column="5" Minimum="0.1" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                            Value="0.95" VerticalAlignment="Center" ValueChanged="OnServerInferenceSliderChanged"/>
+                                    <TextBlock x:Name="ServerTopPValueText" Grid.Column="6" Text="0.95" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                               FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                </Grid>
                             </StackPanel>
                         </Border>
 

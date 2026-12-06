@@ -69,6 +69,11 @@ public sealed class ServerProfile
     public string ModelRepoUrl { get; set; } = "https://huggingface.co/AtomicChat/Lumine2-GGUF";
     public string ModelFile { get; set; } = "Lumine2.Q4_K_S.gguf";
     public string ProjectorFile { get; set; } = "mmproj-Lumine2.gguf";
+    public string KvCacheType { get; set; } = "f16";
+    public int NUbatch { get; set; } = 1024;
+    public int GpuLayers { get; set; } = 99;
+    public float Temperature { get; set; } = 0.7f;
+    public float TopP { get; set; } = 0.95f;
 
     // Cached remote status populated after connecting
     public string CoreVersion { get; set; } = string.Empty;

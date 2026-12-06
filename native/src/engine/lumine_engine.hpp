@@ -66,7 +66,7 @@ public:
         std::string& error_out,
         const std::string& kv_cache_type = "f16",
         int32_t n_ubatch = 1024,
-        float temperature = 0.0f,
+        float temperature = 0.7f,
         float top_p = 0.95f);
 
     bool set_sampling_params(float temperature, float top_p);
@@ -153,7 +153,7 @@ private:
     int32_t n_batch_ = 2048;
     int32_t n_ubatch_ = 1024;
     std::string kv_cache_type_ = "f16";
-    float temperature_ = 0.0f;
+    float temperature_ = 0.7f;
     float top_p_ = 0.95f;
     bool vision_gpu_direct_ = false;
     bool sparse_target_ready_ = false;

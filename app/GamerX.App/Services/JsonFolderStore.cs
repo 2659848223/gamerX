@@ -26,8 +26,11 @@ public sealed class CoreConfig
     [JsonPropertyName("n_ubatch")]
     public int NUbatch { get; set; } = 1024;
 
+    [JsonPropertyName("gpu_layers")]
+    public int GpuLayers { get; set; } = 99;
+
     [JsonPropertyName("temperature")]
-    public float Temperature { get; set; } = 0.0f;
+    public float Temperature { get; set; } = 0.7f;
 
     [JsonPropertyName("top_p")]
     public float TopP { get; set; } = 0.95f;

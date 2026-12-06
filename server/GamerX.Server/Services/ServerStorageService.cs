@@ -75,12 +75,15 @@ public sealed class ServerStorageService
         if (!string.IsNullOrWhiteSpace(envKv)) cfg.KvCacheType = NormalizeKvType(envKv);
         if (int.TryParse(Environment.GetEnvironmentVariable("GAMERX_N_UBATCH"), out int envUbatch) && envUbatch >= 256)
             cfg.NUbatch = Math.Clamp(envUbatch, 256, 4096);
+        if (int.TryParse(Environment.GetEnvironmentVariable("GAMERX_GPU_LAYERS"), out int envGpuLayers))
+            cfg.NGpuLayers = Math.Clamp(envGpuLayers, 0, 999);
         if (float.TryParse(Environment.GetEnvironmentVariable("GAMERX_TEMPERATURE"), System.Globalization.CultureInfo.InvariantCulture, out float envTemp))
             cfg.Temperature = Math.Clamp(envTemp, 0f, 2f);
         if (float.TryParse(Environment.GetEnvironmentVariable("GAMERX_TOP_P"), System.Globalization.CultureInfo.InvariantCulture, out float envTopP))
             cfg.TopP = Math.Clamp(envTopP, 0.05f, 1f);
         cfg.KvCacheType = NormalizeKvType(cfg.KvCacheType);
         cfg.NUbatch = Math.Clamp(cfg.NUbatch > 0 ? cfg.NUbatch : 1024, 256, 4096);
+        cfg.NGpuLayers = Math.Clamp(cfg.NGpuLayers, 0, 999);
         cfg.Temperature = Math.Clamp(cfg.Temperature, 0f, 2f);
         cfg.TopP = Math.Clamp(cfg.TopP > 0f ? cfg.TopP : 0.95f, 0.05f, 1f);
         if (!string.IsNullOrWhiteSpace(cfg.ModelRepoUrl))
@@ -133,7 +136,7 @@ public sealed class ServerStorageService
         };
     }
 
-    public bool UpdateInferenceConfig(string? kvCacheType, int? nUbatch, float? temperature, float? topP)
+    public bool UpdateInferenceConfig(string? kvCacheType, int? nUbatch, float? temperature, float? topP, int? nGpuLayers = null)
     {
         bool needsReload = false;
         if (!string.IsNullOrWhiteSpace(kvCacheType))
@@ -151,6 +154,15 @@ public sealed class ServerStorageService
             if (Config.NUbatch != clamped)
             {
                 Config.NUbatch = clamped;
+                needsReload = true;
+            }
+        }
+        if (nGpuLayers.HasValue)
+        {
+            int clamped = Math.Clamp(nGpuLayers.Value, 0, 999);
+            if (Config.NGpuLayers != clamped)
+            {
+                Config.NGpuLayers = clamped;
                 needsReload = true;
             }
         }

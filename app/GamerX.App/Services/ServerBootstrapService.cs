@@ -173,7 +173,12 @@ public sealed class ServerBootstrapService : IDisposable
                     string repoEnv = string.IsNullOrWhiteSpace(profile.ModelRepoUrl) ? "" : $"GAMERX_MODEL_REPO='{profile.ModelRepoUrl.Replace("'", "'\\''")}' ";
                     string modelEnv = string.IsNullOrWhiteSpace(profile.ModelFile) ? "" : $"GAMERX_MODEL_FILE='{profile.ModelFile.Replace("'", "'\\''")}' ";
                     string projEnv = string.IsNullOrWhiteSpace(profile.ProjectorFile) ? "" : $"GAMERX_PROJECTOR_FILE='{profile.ProjectorFile.Replace("'", "'\\''")}' ";
-                    string launchCmd = $"nohup env GAMERX_PORT={remotePort} {tokenEnv}{repoEnv}{modelEnv}{projEnv}\"{remoteBin}\" > \"{remoteDir}/server.log\" 2>&1 < /dev/null &";
+                    string kvEnv = $"GAMERX_KV_CACHE='{(string.IsNullOrWhiteSpace(profile.KvCacheType) ? "f16" : profile.KvCacheType)}' ";
+                    string ubEnv = $"GAMERX_N_UBATCH={(profile.NUbatch > 0 ? profile.NUbatch : 1024)} ";
+                    string gpuEnv = $"GAMERX_GPU_LAYERS={Math.Clamp(profile.GpuLayers, 0, 999)} ";
+                    string tempEnv = $"GAMERX_TEMPERATURE={profile.Temperature.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} ";
+                    string topPEnv = $"GAMERX_TOP_P={(profile.TopP > 0 ? profile.TopP : 0.95f).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} ";
+                    string launchCmd = $"nohup env GAMERX_PORT={remotePort} {tokenEnv}{repoEnv}{modelEnv}{projEnv}{kvEnv}{ubEnv}{gpuEnv}{tempEnv}{topPEnv}\"{remoteBin}\" > \"{remoteDir}/server.log\" 2>&1 < /dev/null &";
                     ssh.RunCommand(launchCmd);
 
                     // Wait up to 8 seconds for service readiness
@@ -238,25 +243,51 @@ public sealed class ServerBootstrapService : IDisposable
     {
         bool hasDesiredModel = !string.IsNullOrWhiteSpace(profile.ModelFile);
         bool hasDesiredProj = !string.IsNullOrWhiteSpace(profile.ProjectorFile);
+        bool differs = false;
         if (!hasDesiredModel && !hasDesiredProj)
         {
             if (!string.IsNullOrWhiteSpace(info.ModelRepoUrl)) profile.ModelRepoUrl = info.ModelRepoUrl;
             if (!string.IsNullOrWhiteSpace(info.ModelFile)) profile.ModelFile = info.ModelFile;
             if (!string.IsNullOrWhiteSpace(info.ProjectorFile)) profile.ProjectorFile = info.ProjectorFile;
-            return;
+        }
+        else
+        {
+            string normProfileRepo = NormalizeRepoUrl(profile.ModelRepoUrl);
+            string normInfoRepo = NormalizeRepoUrl(info.ModelRepoUrl);
+            differs =
+                (!string.IsNullOrWhiteSpace(normProfileRepo) && !string.Equals(normProfileRepo, normInfoRepo, StringComparison.OrdinalIgnoreCase)) ||
+                (hasDesiredModel && !string.Equals(profile.ModelFile, info.ModelFile, StringComparison.OrdinalIgnoreCase)) ||
+                (hasDesiredProj && !string.Equals(profile.ProjectorFile, info.ProjectorFile, StringComparison.OrdinalIgnoreCase));
+
+            if (differs)
+            {
+                onProgress?.Invoke($"正在同步服务端量化版本：{profile.ModelFile} + {profile.ProjectorFile} ...");
+                await client.UpdateModelConfigAsync(normProfileRepo, profile.ModelFile, profile.ProjectorFile, restartNow: true, ct);
+            }
         }
 
-        string normProfileRepo = NormalizeRepoUrl(profile.ModelRepoUrl);
-        string normInfoRepo = NormalizeRepoUrl(info.ModelRepoUrl);
-        bool differs =
-            (!string.IsNullOrWhiteSpace(normProfileRepo) && !string.Equals(normProfileRepo, normInfoRepo, StringComparison.OrdinalIgnoreCase)) ||
-            (hasDesiredModel && !string.Equals(profile.ModelFile, info.ModelFile, StringComparison.OrdinalIgnoreCase)) ||
-            (hasDesiredProj && !string.Equals(profile.ProjectorFile, info.ProjectorFile, StringComparison.OrdinalIgnoreCase));
+        string desiredKv = string.IsNullOrWhiteSpace(profile.KvCacheType) ? "f16" : profile.KvCacheType.Trim().ToLowerInvariant();
+        int desiredUbatch = profile.NUbatch > 0 ? profile.NUbatch : 1024;
+        int desiredGpuLayers = Math.Clamp(profile.GpuLayers, 0, 999);
+        float desiredTemp = Math.Clamp(profile.Temperature, 0f, 2f);
+        float desiredTopP = Math.Clamp(profile.TopP > 0f ? profile.TopP : 0.95f, 0.05f, 1f);
 
-        if (differs)
+        bool inferDiffers =
+            !string.Equals(desiredKv, info.KvCacheType, StringComparison.OrdinalIgnoreCase) ||
+            desiredUbatch != info.NUbatch ||
+            desiredGpuLayers != info.NGpuLayers ||
+            Math.Abs(desiredTemp - info.Temperature) > 0.005f ||
+            Math.Abs(desiredTopP - info.TopP) > 0.005f;
+        if (inferDiffers)
         {
-            onProgress?.Invoke($"正在同步服务端量化版本：{profile.ModelFile} + {profile.ProjectorFile} ...");
-            await client.UpdateModelConfigAsync(normProfileRepo, profile.ModelFile, profile.ProjectorFile, restartNow: true, ct);
+            try
+            {
+                onProgress?.Invoke($"正在同步服务端推理参数 (KV={desiredKv}, uBatch={desiredUbatch}, Temp={desiredTemp:0.00})...");
+                await client.UpdateInferenceConfigAsync(
+                    desiredKv, desiredUbatch, desiredTemp, desiredTopP,
+                    reloadIfNeeded: !differs, ct: ct, nGpuLayers: desiredGpuLayers);
+            }
+            catch { /* older server without /api/config/inference */ }
         }
     }
 

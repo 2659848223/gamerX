@@ -221,6 +221,8 @@ public partial class MainWindow : Window
         RebuildUnifiedModels();
     }
 
+    private LightweightPreflight? _lastPreflight;
+
     private void LoadInferenceSettingsToUi()
     {
         var core = _modelLib.Core;
@@ -233,6 +235,8 @@ public partial class MainWindow : Window
         SelectComboByTag(KvCacheTypeCombo, kv, 0);
         string ub = (core.NUbatch > 0 ? core.NUbatch : 1024).ToString();
         SelectComboByTag(NUbatchCombo, ub, 1);
+        string gpuTag = core.GpuLayers == 0 ? "0" : "99";
+        SelectComboByTag(LocalGpuModeCombo, gpuTag, 0);
     }
 
     private static void SelectComboByTag(ComboBox combo, string tag, int fallbackIndex)
@@ -257,21 +261,32 @@ public partial class MainWindow : Window
             TopPValueText.Text = TopPSlider.Value.ToString("0.00");
     }
 
-    private async void OnApplyInferenceSettingsClick(object sender, RoutedEventArgs e)
+    private void OnServerInferenceSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (ServerTemperatureValueText != null && ServerTemperatureSlider != null)
+            ServerTemperatureValueText.Text = ServerTemperatureSlider.Value.ToString("0.00");
+        if (ServerTopPValueText != null && ServerTopPSlider != null)
+            ServerTopPValueText.Text = ServerTopPSlider.Value.ToString("0.00");
+    }
+
+    private void OnApplyInferenceSettingsClick(object sender, RoutedEventArgs e)
     {
         float temp = (float)Math.Round(TemperatureSlider.Value, 2);
         float topP = (float)Math.Round(TopPSlider.Value, 2);
         string kv = (KvCacheTypeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "f16";
         int ubatch = int.TryParse((NUbatchCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int u) ? u : 1024;
+        int gpuLayers = int.TryParse((LocalGpuModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int gl) ? gl : 99;
 
         bool engineReloadNeeded =
             !string.Equals(_modelLib.Core.KvCacheType, kv, StringComparison.OrdinalIgnoreCase) ||
-            _modelLib.Core.NUbatch != ubatch;
+            _modelLib.Core.NUbatch != ubatch ||
+            _modelLib.Core.GpuLayers != gpuLayers;
 
         _modelLib.Core.Temperature = temp;
         _modelLib.Core.TopP = topP;
         _modelLib.Core.KvCacheType = kv;
         _modelLib.Core.NUbatch = ubatch;
+        _modelLib.Core.GpuLayers = gpuLayers;
         _modelLib.SaveCore();
 
         if (_engine != null)
@@ -285,38 +300,11 @@ public partial class MainWindow : Window
             }
         }
 
-        ApplyInferenceSettingsButton.IsEnabled = false;
-        int syncedRemote = 0;
-        bool remoteReloading = false;
-        try
-        {
-            foreach (var srv in _servers)
-            {
-                string? url = _bootstrap.GetResolvedUrl(srv);
-                if (string.IsNullOrWhiteSpace(url)) continue;
-                try
-                {
-                    var client = new GamerXServerClient(url, srv.Token);
-                    bool rel = await client.UpdateInferenceConfigAsync(kv, ubatch, temp, topP, reloadIfNeeded: true);
-                    syncedRemote++;
-                    if (rel)
-                    {
-                        remoteReloading = true;
-                        StartBootstrapWatcher(srv, url);
-                    }
-                }
-                catch { /* ignore offline/disconnected server */ }
-            }
-
-            string summary = $"已保存：Temp={temp:0.00} · Top-P={topP:0.00} · KV={kv.ToUpperInvariant()} · uBatch={ubatch}";
-            if (syncedRemote > 0)
-                summary += remoteReloading ? $"（已同步 {syncedRemote} 台远端并重载）" : $"（已热更新 {syncedRemote} 台远端）";
-            InferenceConfigStatusText.Text = summary;
-        }
-        finally
-        {
-            ApplyInferenceSettingsButton.IsEnabled = true;
-        }
+        string devLabel = gpuLayers == 0 ? "CPU" : "GPU";
+        InferenceConfigStatusText.Text = $"已保存本机核心：设备={devLabel} · KV={kv.ToUpperInvariant()} · uBatch={ubatch} · Temp={temp:0.00} · Top-P={topP:0.00}"
+            + (engineReloadNeeded ? "（下次启动时按新参数重新加载）" : "（已热更新）");
+        UpdateLocalComponentsUi();
+        RenderServersCards();
     }
 
     private LocalModelEntry? ActiveModel =>
@@ -335,13 +323,66 @@ public partial class MainWindow : Window
 
     private void RefreshEnvironmentCheck()
     {
-        var r = SplitModeRunner.RunLightweightPreflight();
-        string gpu = string.IsNullOrWhiteSpace(r.GpuName) ? "未检测到独立显卡" : r.GpuName;
-        string res = $"{r.ScreenWidth}×{r.ScreenHeight}" + (r.ResolutionOk ? " ✓" : " (建议1080p)");
-        string dpi = $"DPI {r.DpiX}" + (r.DpiOk ? " ✓" : " (建议96)");
-        string acc = r.PointerAccelDisabled ? "指针加速已关 ✓" : "建议关闭指针加速";
-        string cuda = r.CudaOk ? "CUDA ✓" : "无 CUDA";
-        EnvSummaryText.Text = $"{gpu} ({r.VramTotalMb / 1024.0:F0} GB)  ·  {res}  ·  {dpi}  ·  {acc}  ·  {cuda}";
+        _lastPreflight = SplitModeRunner.RunLightweightPreflight();
+        UpdateLocalComponentsUi();
+        RenderServersCards();
+    }
+
+    private void UpdateLocalComponentsUi()
+    {
+        var green = new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
+        var amber = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+        var red = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+        var gray = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+
+        if (_lastPreflight is { } r)
+        {
+            string gpu = string.IsNullOrWhiteSpace(r.GpuName) ? "未检测到独立显卡" : r.GpuName;
+            string vram = r.VramTotalMb > 0 ? $" · {r.VramTotalMb / 1024.0:F0} GB" : "";
+            LocalCompGpuDot.Background = r.CudaOk ? green : amber;
+            LocalCompGpuText.Text = $"{gpu}{vram} · {(r.CudaOk ? "CUDA ✓" : "无 CUDA")}";
+
+            // Also label the GPU option with detected GPU name
+            if (LocalGpuModeCombo.Items.Count > 0 && LocalGpuModeCombo.Items[0] is ComboBoxItem gpuItem)
+                gpuItem.Content = string.IsNullOrWhiteSpace(r.GpuName)
+                    ? "GPU 全部卸载 (99 层)"
+                    : $"GPU 全部卸载 ({r.GpuName})";
+
+            bool coreDllOk = File.Exists(Path.Combine(AppContext.BaseDirectory, "gamerx_core.dll"));
+            LocalCompDxgiDot.Background = coreDllOk ? green : red;
+            LocalCompDxgiText.Text = coreDllOk ? "gamerx_core.dll · DXGI 抓屏就绪 ✓" : "缺少 gamerx_core.dll";
+
+            bool dispOk = r.ResolutionOk && r.DpiOk && r.PointerAccelDisabled;
+            LocalCompDisplayDot.Background = dispOk ? green : amber;
+            LocalCompDisplayText.Text = $"{r.ScreenWidth}×{r.ScreenHeight} · DPI {r.DpiX} · {(r.PointerAccelDisabled ? "指针加速已关" : "指针加速开启")}";
+        }
+        else
+        {
+            LocalCompGpuDot.Background = gray;
+            LocalCompGpuText.Text = "等待检测...";
+            LocalCompDxgiDot.Background = gray;
+            LocalCompDxgiText.Text = "等待检测...";
+            LocalCompDisplayDot.Background = gray;
+            LocalCompDisplayText.Text = "等待检测...";
+        }
+
+        var active = ActiveModel;
+        bool loaded = _engine != null && _engine.IsModelLoaded;
+        if (loaded && active != null)
+        {
+            LocalCompModelDot.Background = green;
+            LocalCompModelText.Text = $"{active.DisplayName} (已加载 · KV {_modelLib.Core.KvCacheType.ToUpperInvariant()})";
+        }
+        else if (active != null)
+        {
+            LocalCompModelDot.Background = green;
+            LocalCompModelText.Text = $"{active.DisplayName} (已下载 · 待启动)";
+        }
+        else
+        {
+            LocalCompModelDot.Background = amber;
+            LocalCompModelText.Text = "未下载本地模型";
+        }
     }
 
     // ==================== TAB 1: 游戏管理 ====================
@@ -1122,7 +1163,7 @@ public partial class MainWindow : Window
                     bool ok = engine.TryLoadModel(
                         model.FullPath,
                         model.PairedMmprojPath,
-                        nGpuLayers: 99,
+                        nGpuLayers: _modelLib.Core.GpuLayers,
                         nCtx: 16384,
                         flashAttn: true,
                         out var err,
@@ -1634,8 +1675,24 @@ public partial class MainWindow : Window
     {
         StopServerEditorPolling();
         SettingsMainView.Visibility = Visibility.Visible;
+        LocalCoreEditorView.Visibility = Visibility.Collapsed;
         KeymapEditorView.Visibility = Visibility.Collapsed;
         ServerEditorView.Visibility = Visibility.Collapsed;
+        RenderServersCards();
+    }
+
+    private void OpenLocalCoreEditor()
+    {
+        StopServerEditorPolling();
+        LoadInferenceSettingsToUi();
+        UpdateLocalComponentsUi();
+        RebuildUnifiedModels();
+        InferenceConfigStatusText.Text = string.Empty;
+
+        SettingsMainView.Visibility = Visibility.Collapsed;
+        KeymapEditorView.Visibility = Visibility.Collapsed;
+        ServerEditorView.Visibility = Visibility.Collapsed;
+        LocalCoreEditorView.Visibility = Visibility.Visible;
     }
 
     private void StopServerEditorPolling()
@@ -1657,6 +1714,7 @@ public partial class MainWindow : Window
         RenderKeymapRows();
 
         SettingsMainView.Visibility = Visibility.Collapsed;
+        LocalCoreEditorView.Visibility = Visibility.Collapsed;
         ServerEditorView.Visibility = Visibility.Collapsed;
         KeymapEditorView.Visibility = Visibility.Visible;
     }
@@ -1901,7 +1959,7 @@ public partial class MainWindow : Window
         _serverCatalogProjectors = new List<RemoteModelEntry>();
         _serverEditorNativeUrl = server != null ? _bootstrap.GetResolvedUrl(server) : null;
 
-        ServerEditorTitle.Text = server == null ? "添加服务器" : $"编辑服务器 · {server.Name}";
+        ServerEditorTitle.Text = server == null ? "添加服务器" : $"服务器核心 · {server.Name}";
         ServerNameBox.Text = server?.Name ?? string.Empty;
         ServerUrlBox.Text = server?.Url ?? string.Empty;
         ServerTokenBox.Text = server?.Token ?? string.Empty;
@@ -1921,6 +1979,20 @@ public partial class MainWindow : Window
         ServerCoreSummaryText.Text = "正在读取核心列表...";
         ServerEditorStatusText.Text = string.Empty;
 
+        // Per-server inference parameters & GPU settings
+        string srvKv = string.IsNullOrWhiteSpace(server?.KvCacheType) ? "f16" : server!.KvCacheType.Trim().ToLowerInvariant();
+        SelectComboByTag(ServerKvCacheTypeCombo, srvKv, 0);
+        string srvUb = (server != null && server.NUbatch > 0 ? server.NUbatch : 1024).ToString();
+        SelectComboByTag(ServerNUbatchCombo, srvUb, 1);
+        string srvGpuTag = (server != null && server.GpuLayers == 0) ? "0" : "99";
+        SelectComboByTag(ServerGpuModeCombo, srvGpuTag, 0);
+        float srvTemp = server != null ? Math.Clamp(server.Temperature, 0f, 1.5f) : 0.7f;
+        float srvTopP = server != null && server.TopP > 0f ? Math.Clamp(server.TopP, 0.1f, 1.0f) : 0.95f;
+        ServerTemperatureSlider.Value = srvTemp;
+        ServerTopPSlider.Value = srvTopP;
+        ServerTemperatureValueText.Text = srvTemp.ToString("0.00");
+        ServerTopPValueText.Text = srvTopP.ToString("0.00");
+
         RebuildServerModelCombos(
             string.IsNullOrWhiteSpace(server?.ModelFile) ? "Lumine2.Q4_K_S.gguf" : server!.ModelFile,
             string.IsNullOrWhiteSpace(server?.ProjectorFile) ? "mmproj-Lumine2.gguf" : server!.ProjectorFile);
@@ -1935,12 +2007,106 @@ public partial class MainWindow : Window
             }
         }
         UpdateServerEditorFields(connType);
+        UpdateServerComponentsUi(server, info: null);
 
         SettingsMainView.Visibility = Visibility.Collapsed;
+        LocalCoreEditorView.Visibility = Visibility.Collapsed;
         KeymapEditorView.Visibility = Visibility.Collapsed;
         ServerEditorView.Visibility = Visibility.Visible;
 
         _ = RefreshServerEditorCoreAsync(server);
+    }
+
+    private void UpdateServerComponentsUi(ServerProfile? server, RemoteServerInfo? info)
+    {
+        if (ServerCompConnText == null) return;
+        var green = new SolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
+        var amber = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+        var red = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+        var gray = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+
+        if (info != null)
+        {
+            ServerCompConnDot.Background = green;
+            ServerCompConnText.Text = $"已连接 · gamerXserver v{info.ServerVersion}";
+
+            string gpuStr = string.IsNullOrWhiteSpace(info.GpuInfo) ? "未检测到独立显卡" : info.GpuInfo.Trim();
+            bool hasGpu = !string.IsNullOrWhiteSpace(info.GpuInfo) &&
+                          !gpuStr.Contains("CPU", StringComparison.OrdinalIgnoreCase) &&
+                          !gpuStr.Contains("none", StringComparison.OrdinalIgnoreCase);
+            ServerCompGpuDot.Background = hasGpu ? green : amber;
+            ServerCompGpuText.Text = gpuStr;
+            if (ServerGpuModeCombo.Items.Count > 0 && ServerGpuModeCombo.Items[0] is ComboBoxItem gpuItem)
+            {
+                gpuItem.Content = hasGpu ? $"GPU 全部卸载 (99 层 · {gpuStr})" : "GPU 全部卸载 (99 层)";
+            }
+
+            if (info.InferenceReady)
+            {
+                ServerCompCoreDot.Background = green;
+                string modelShort = string.IsNullOrWhiteSpace(info.ModelFile)
+                    ? "已就绪"
+                    : Path.GetFileNameWithoutExtension(info.ModelFile);
+                ServerCompCoreText.Text = $"{modelShort} · KV {(string.IsNullOrWhiteSpace(info.KvCacheType) ? "F16" : info.KvCacheType.ToUpperInvariant())} · uBatch {(info.NUbatch > 0 ? info.NUbatch : 1024)}";
+            }
+            else if (!string.IsNullOrWhiteSpace(info.BootstrapStatus) &&
+                     info.BootstrapStatus.StartsWith("error", StringComparison.OrdinalIgnoreCase))
+            {
+                ServerCompCoreDot.Background = red;
+                ServerCompCoreText.Text = !string.IsNullOrWhiteSpace(info.BootstrapStep) ? info.BootstrapStep : info.BootstrapStatus;
+            }
+            else
+            {
+                ServerCompCoreDot.Background = amber;
+                ServerCompCoreText.Text = !string.IsNullOrWhiteSpace(info.BootstrapStep)
+                    ? info.BootstrapStep
+                    : (string.IsNullOrWhiteSpace(info.CoreVersion) ? "部署/加载中..." : info.CoreVersion);
+            }
+
+            ServerCompStackDot.Background = info.SupportsHosted ? green : amber;
+            string modeStack = info.SupportsHosted ? "托管 + 分离模式 ✓" : "分离推理模式 ✓";
+            ServerCompStackText.Text = $"{modeStack} · Temp {info.Temperature:0.00} · Top-P {info.TopP:0.00}";
+        }
+        else
+        {
+            bool hasResolved = server != null && !string.IsNullOrWhiteSpace(_bootstrap.GetResolvedUrl(server));
+            ServerCompConnDot.Background = hasResolved ? amber : gray;
+            ServerCompConnText.Text = server == null
+                ? "新建服务器（保存并连接后检测）"
+                : (hasResolved ? "正在检测远端状态..." : "未连接（点击「保存并连接」接入）");
+
+            string cachedGpu = server?.GpuInfo ?? string.Empty;
+            ServerCompGpuDot.Background = string.IsNullOrWhiteSpace(cachedGpu) ? gray : green;
+            ServerCompGpuText.Text = string.IsNullOrWhiteSpace(cachedGpu) ? "待连接检测" : cachedGpu;
+            if (ServerGpuModeCombo.Items.Count > 0 && ServerGpuModeCombo.Items[0] is ComboBoxItem gpuItem)
+            {
+                gpuItem.Content = string.IsNullOrWhiteSpace(cachedGpu)
+                    ? "GPU 全部卸载 (99 层)"
+                    : $"GPU 全部卸载 (99 层 · {cachedGpu})";
+            }
+
+            string cachedCore = server?.CoreVersion ?? string.Empty;
+            ServerCompCoreDot.Background = string.IsNullOrWhiteSpace(cachedCore) ? gray : amber;
+            ServerCompCoreText.Text = string.IsNullOrWhiteSpace(cachedCore) ? "待连接检测" : cachedCore;
+
+            ServerCompStackDot.Background = gray;
+            ServerCompStackText.Text = server != null
+                ? $"KV {(string.IsNullOrWhiteSpace(server.KvCacheType) ? "F16" : server.KvCacheType.ToUpperInvariant())} · Temp {server.Temperature:0.00} · Top-P {server.TopP:0.00}"
+                : "待连接检测";
+        }
+    }
+
+    private async void OnServerRefreshStatusClick(object sender, RoutedEventArgs e)
+    {
+        ServerRefreshStatusButton.IsEnabled = false;
+        try
+        {
+            await RefreshServerEditorCoreAsync(_editingServer);
+        }
+        finally
+        {
+            ServerRefreshStatusButton.IsEnabled = true;
+        }
     }
 
     private ServerConnectionType GetSelectedServerConnType()
@@ -2101,6 +2267,7 @@ public partial class MainWindow : Window
         Task<ServerModelsListDto?> downloadedTask = Task.FromResult<ServerModelsListDto?>(null);
         Task<(string Status, string Step, bool HostedAvailable, List<string> Log)?> bootTask =
             Task.FromResult<(string, string, bool, List<string>)?>(null);
+        Task<RemoteServerInfo?> infoTask = Task.FromResult<RemoteServerInfo?>(null);
 
         if (!string.IsNullOrWhiteSpace(resolvedUrl))
         {
@@ -2113,6 +2280,10 @@ public partial class MainWindow : Window
             {
                 try { return ((string, string, bool, List<string>)?)await client.GetBootstrapStatusAsync(); } catch { return null; }
             });
+            infoTask = Task.Run(async () =>
+            {
+                try { return await client.GetInfoAsync(); } catch { return null; }
+            });
         }
 
         Task<(List<RemoteModelEntry> Models, List<RemoteModelEntry> Projectors)?> catalogTask =
@@ -2124,13 +2295,15 @@ public partial class MainWindow : Window
                     catch { return null; }
                 });
 
-        await Task.WhenAll(downloadedTask, bootTask, catalogTask);
+        await Task.WhenAll(downloadedTask, bootTask, infoTask, catalogTask);
 
         if (_editingServer != server || ServerEditorView.Visibility != Visibility.Visible) return;
 
         var dl = downloadedTask.Result;
         var cat = catalogTask.Result;
         var boot = bootTask.Result;
+        var info = infoTask.Result;
+        UpdateServerComponentsUi(server, info);
 
         if (dl != null)
         {
@@ -2254,6 +2427,11 @@ public partial class MainWindow : Window
         srv.ModelRepoUrl = string.IsNullOrWhiteSpace(ServerModelRepoBox.Text) ? _modelLib.Core.RepoUrl : ServerModelRepoBox.Text.Trim();
         srv.ModelFile = GetSelectedServerModelFile()?.Trim() ?? string.Empty;
         srv.ProjectorFile = GetSelectedServerProjectorFile()?.Trim() ?? string.Empty;
+        srv.KvCacheType = (ServerKvCacheTypeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "f16";
+        srv.NUbatch = int.TryParse((ServerNUbatchCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ub) && ub > 0 ? ub : 1024;
+        srv.GpuLayers = int.TryParse((ServerGpuModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int gl) ? gl : 99;
+        srv.Temperature = (float)Math.Round(ServerTemperatureSlider.Value, 2);
+        srv.TopP = (float)Math.Round(ServerTopPSlider.Value, 2);
         return srv;
     }
 
@@ -2499,23 +2677,133 @@ public partial class MainWindow : Window
 
         CancelServerDeleteButton.Visibility = _serverDeleteMode ? Visibility.Visible : Visibility.Collapsed;
         AddServerButton.Visibility = _serverDeleteMode ? Visibility.Collapsed : Visibility.Visible;
+        DeleteServersButton.Visibility = servers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         DeleteServersButton.Style = (Style)FindResource(_serverDeleteMode ? "DangerButton" : "SecondaryButton");
         DeleteServersButton.Content = _serverDeleteMode
             ? (_selectedServerIds.Count > 0 ? $"确认删除 ({_selectedServerIds.Count})" : "确认删除")
             : "删除";
 
-        if (servers.Count == 0)
+        // 1. Pinned non-deletable Local Core row (always shown first)
         {
-            ServersCardsPanel.Children.Add(new TextBlock
+            var core = _modelLib.Core;
+            var activeModel = ActiveModel;
+            bool localReady = activeModel != null;
+            var localDotColor = localReady
+                ? Color.FromRgb(0x16, 0xA3, 0x4A)
+                : Color.FromRgb(0xF5, 0x9E, 0x0B);
+            string devLabel = core.GpuLayers == 0 ? "CPU" : "GPU";
+            string kvLabel = string.IsNullOrWhiteSpace(core.KvCacheType) ? "F16" : core.KvCacheType.Trim().ToUpperInvariant();
+            string modelSummary = activeModel != null ? activeModel.DisplayName : "未下载本地模型";
+            string localSummary = $"{modelSummary} · {devLabel} · KV {kvLabel} · Temp {core.Temperature:0.00}";
+
+            string? localTip = null;
+            if (_lastPreflight is { } pf)
             {
-                Text = "暂未添加服务器（纯本地运行无需配置）。",
-                Foreground = (Brush)FindResource("TextMuted"),
-                FontSize = 12.5,
-                Margin = new Thickness(0, 4, 0, 2)
+                string gpu = string.IsNullOrWhiteSpace(pf.GpuName) ? "无独显" : pf.GpuName;
+                localTip = $"显卡：{gpu} · CUDA：{(pf.CudaOk ? "可用" : "不可用")} · 屏幕：{pf.ScreenWidth}×{pf.ScreenHeight}";
+            }
+
+            var localRow = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)),
+                BorderBrush = (Brush)FindResource("BorderSubtle"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14, 10, 12, 10),
+                Margin = new Thickness(0, 0, 0, 8),
+                ToolTip = localTip
+            };
+
+            var localDock = new DockPanel { LastChildFill = true };
+
+            if (!_serverDeleteMode)
+            {
+                var configBtn = new Button
+                {
+                    Content = "配置",
+                    Style = (Style)FindResource("SecondaryButton"),
+                    Padding = new Thickness(10, 4, 10, 4)
+                };
+                configBtn.Click += (_, _) => OpenLocalCoreEditor();
+                DockPanel.SetDock(configBtn, Dock.Right);
+                localDock.Children.Add(configBtn);
+            }
+            else
+            {
+                var lockHint = new TextBlock
+                {
+                    Text = "不可删除",
+                    FontSize = 11.5,
+                    Foreground = (Brush)FindResource("TextMuted"),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                DockPanel.SetDock(lockHint, Dock.Right);
+                localDock.Children.Add(lockHint);
+            }
+
+            var localLeft = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center, Cursor = _serverDeleteMode ? Cursors.Arrow : Cursors.Hand };
+            if (!_serverDeleteMode)
+            {
+                localLeft.MouseLeftButtonUp += (_, _) => OpenLocalCoreEditor();
+            }
+
+            var localDot = new Border
+            {
+                Width = 8,
+                Height = 8,
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(localDotColor),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            DockPanel.SetDock(localDot, Dock.Left);
+            localLeft.Children.Add(localDot);
+
+            var localTitle = new TextBlock
+            {
+                Text = "本机",
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(localTitle, Dock.Left);
+            localLeft.Children.Add(localTitle);
+
+            var localBadge = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0xEB, 0xF5, 0xFF)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0xBF, 0xDB, 0xFE)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = "本机核心",
+                    FontSize = 10.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x1D, 0x4E, 0xD8))
+                }
+            };
+            DockPanel.SetDock(localBadge, Dock.Left);
+            localLeft.Children.Add(localBadge);
+
+            localLeft.Children.Add(new TextBlock
+            {
+                Text = localSummary,
+                FontSize = 12,
+                Foreground = (Brush)FindResource("TextSecondary"),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(10, 0, 12, 0)
             });
-            return;
+
+            localDock.Children.Add(localLeft);
+            localRow.Child = localDock;
+            ServersCardsPanel.Children.Add(localRow);
         }
 
+        // 2. Remote Server Cores
         foreach (var srv in servers)
         {
             var status = _serverStatuses.TryGetValue(srv.Id, out var st)
@@ -2602,7 +2890,7 @@ public partial class MainWindow : Window
                         syncBtn.IsEnabled = true;
                     }
                 };
-                var editBtn = new Button { Content = "编辑", Style = (Style)FindResource("SecondaryButton"), Padding = new Thickness(10, 4, 10, 4) };
+                var editBtn = new Button { Content = "配置", Style = (Style)FindResource("SecondaryButton"), Padding = new Thickness(10, 4, 10, 4) };
                 editBtn.Click += (_, _) => OpenServerEditor(srv);
                 if (!string.IsNullOrWhiteSpace(status.Detail))
                 {
@@ -2626,7 +2914,11 @@ public partial class MainWindow : Window
                 dock.Children.Add(btns);
             }
 
-            var left = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center };
+            var left = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center, Cursor = _serverDeleteMode ? Cursors.Arrow : Cursors.Hand };
+            if (!_serverDeleteMode)
+            {
+                left.MouseLeftButtonUp += (_, _) => OpenServerEditor(srv);
+            }
             DockPanel.SetDock(statusDot, Dock.Left);
             left.Children.Add(statusDot);
             var nameBlock = new TextBlock
@@ -2804,6 +3096,8 @@ public partial class MainWindow : Window
         _suppressModelComboEvent = false;
         UpdateModelActionButtons();
         RefreshModelBadge();
+        UpdateLocalComponentsUi();
+        if (ServersCardsPanel != null) RenderServersCards();
     }
 
     private void OnUnifiedModelChanged(object sender, SelectionChangedEventArgs e)
