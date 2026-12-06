@@ -16,9 +16,9 @@ on:
         required: false
         default: true
       cuda_archs:
-        description: 'CMake CUDA architectures (75=RTX20, 86=RTX30, 89=RTX40, 120=RTX50)'
+        description: 'CMake CUDA architectures (75=RTX20, 86=RTX30, 89=RTX40, 120a=RTX50)'
         required: false
-        default: '75;86;89;120'
+        default: '75-real;86-real;89-real;120a-real'
 
 permissions:
   contents: write
@@ -54,7 +54,7 @@ jobs:
           $cudaArchs = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and -not [string]::IsNullOrWhiteSpace("${{ inputs.cuda_archs }}")) {
             "${{ inputs.cuda_archs }}"
           } else {
-            "75;86;89;120"
+            "75-real;86-real;89-real;120a-real"
           }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "is_tag=$isTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -68,10 +68,10 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          git config --global core.longpaths true
           New-Item -ItemType Directory -Force -Path third_party/llama.cpp | Out-Null
           Push-Location third_party/llama.cpp
           git init
-          git config core.longpaths true
           git remote add origin https://github.com/ggml-org/llama.cpp.git
           git fetch --depth 1 origin $env:LLAMA_CPP_COMMIT
           git checkout --detach FETCH_HEAD
@@ -79,13 +79,47 @@ jobs:
           git apply ../../patches/llama_cpp_gamerx.patch
           Pop-Location
 
-      - name: Install CUDA Toolkit 12.8
+      - name: Install CUDA Toolkit 12.8.1 (official NVIDIA redist archives)
         if: steps.meta.outputs.enable_cuda == 'true'
-        uses: Jimver/cuda-toolkit@v0.2.35
-        with:
-          cuda: '12.8.1'
-          method: 'local'
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust"]'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cudaDir = "C:\cuda-12.8"
+          $tmpDir = Join-Path $env:RUNNER_TEMP "cuda-dl"
+          New-Item -ItemType Directory -Force -Path $cudaDir, $tmpDir | Out-Null
+
+          $base = "https://developer.download.nvidia.com/compute/cuda/redist"
+          $archives = @(
+            "cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-12.8.90-archive.zip",
+            "cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-12.8.93-archive.zip",
+            "cuda_nvrtc/windows-x86_64/cuda_nvrtc-windows-x86_64-12.8.93-archive.zip",
+            "libcublas/windows-x86_64/libcublas-windows-x86_64-12.8.4.1-archive.zip",
+            "cuda_nvtx/windows-x86_64/cuda_nvtx-windows-x86_64-12.8.90-archive.zip",
+            "cuda_cccl/windows-x86_64/cuda_cccl-windows-x86_64-12.8.90-archive.zip",
+            "cuda_nvml_dev/windows-x86_64/cuda_nvml_dev-windows-x86_64-12.8.90-archive.zip"
+          )
+
+          foreach ($rel in $archives) {
+            $zipName = Split-Path -Leaf $rel
+            $zipPath = Join-Path $tmpDir $zipName
+            $extractDir = Join-Path $tmpDir ([IO.Path]::GetFileNameWithoutExtension($zipName))
+            Write-Host "Downloading $zipName ..."
+            & curl.exe -fsSL --retry 3 -o $zipPath "$base/$rel"
+            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+            $inner = Get-ChildItem -Path $extractDir -Directory | Select-Object -First 1
+            $src = if ($inner) { $inner.FullName } else { $extractDir }
+            $PSNativeCommandUseErrorActionPreference = $false
+            & robocopy $src $cudaDir /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+            $rc = $LASTEXITCODE
+            $PSNativeCommandUseErrorActionPreference = $true
+            if ($rc -ge 8) { throw "robocopy failed for $zipName with exit code $rc" }
+            Remove-Item -Force $zipPath
+            Remove-Item -Recurse -Force $extractDir
+          }
+
+          "CUDA_PATH=$cudaDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$cudaDir\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$cudaDir\bin\nvcc.exe" --version
 
       - name: Setup MSVC x64 toolchain
         uses: ilammy/msvc-dev-cmd@v1
@@ -105,7 +139,8 @@ jobs:
             "-G", "Ninja",
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_C_COMPILER=cl.exe",
-            "-DCMAKE_CXX_COMPILER=cl.exe"
+            "-DCMAKE_CXX_COMPILER=cl.exe",
+            "-DGGML_NATIVE=OFF"
           )
           if ("${{ steps.meta.outputs.enable_cuda }}" -eq "true") {
             $cudaRoot = $env:CUDA_PATH -replace '\\', '/'
@@ -113,13 +148,15 @@ jobs:
               "-DGAMERX_ENABLE_CUDA=ON",
               "-DCUDAToolkit_ROOT=$cudaRoot",
               "-DCMAKE_CUDA_COMPILER=$cudaRoot/bin/nvcc.exe",
-              "-DCMAKE_CUDA_ARCHITECTURES=${{ steps.meta.outputs.cuda_archs }}"
+              "-DCMAKE_CUDA_ARCHITECTURES=${{ steps.meta.outputs.cuda_archs }}",
+              "-DGGML_CUDA_CCCL_VERSION=v3.4.3"
             )
           } else {
             $cmakeArgs += "-DGAMERX_ENABLE_CUDA=OFF"
           }
           & cmake @cmakeArgs
-          cmake --build native/build --target gamerx_core gamerx_protocol_tests --parallel
+          $jobs = [Math]::Max(1, [int]$env:NUMBER_OF_PROCESSORS - 1)
+          cmake --build native/build --target gamerx_core gamerx_protocol_tests -j $jobs
 
       - name: Run native protocol & SASH unit tests
         shell: pwsh
