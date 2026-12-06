@@ -180,8 +180,25 @@ jobs:
             Copy-Item -Force $found.FullName (Join-Path "dist/GamerX-win-x64" $dll)
           }
 
+          # Bundle CUDA 12 runtime DLLs required by gamerx_core.dll so clean NVIDIA PCs
+          # do not need CUDA Toolkit installed (only standard NVIDIA GPU driver).
+          $reqFiles = @("GamerX.App.exe", "gamerx_core.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll", "server/gamerXserver")
+          if ("${{ steps.meta.outputs.enable_cuda }}" -eq "true") {
+            $cudaBin = Join-Path $env:CUDA_PATH "bin"
+            foreach ($cdll in @("cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll")) {
+              $srcDll = Join-Path $cudaBin $cdll
+              if (-not (Test-Path $srcDll)) {
+                $hit = Get-ChildItem -Path $env:CUDA_PATH -Recurse -Filter $cdll -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($hit) { $srcDll = $hit.FullName }
+              }
+              if (-not (Test-Path $srcDll)) { throw "Failed to locate CUDA runtime DLL: $cdll" }
+              Copy-Item -Force $srcDll (Join-Path "dist/GamerX-win-x64" $cdll)
+              $reqFiles += $cdll
+            }
+          }
+
           # Verify portable layout is complete and clean
-          foreach ($req in @("GamerX.App.exe", "gamerx_core.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll", "server/gamerXserver")) {
+          foreach ($req in $reqFiles) {
             $p = Join-Path "dist/GamerX-win-x64" $req
             if (-not (Test-Path $p)) { throw "Missing portable release file: $p" }
           }

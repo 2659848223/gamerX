@@ -1081,7 +1081,8 @@ public partial class MainWindow : Window
                 _splitRunner = runner;
                 PauseButton.Content = "暂停";
                 DirectorInputBox.Clear();
-                AppendThought($"[已启动分离模式] 本地游戏 {_viewingGame.Name} ↔ 远端推理 {srv.Name} ({info.CoreVersion})");
+                string modeTag = (sTask?.ReasoningMode ?? true) ? "思考" : "极速";
+                AppendThought($"[已启动分离模式 · {modeTag}] 本地游戏 {_viewingGame.Name} ↔ 远端推理 {srv.Name} ({info.CoreVersion})");
             }
             catch (Exception ex)
             {
@@ -1181,7 +1182,8 @@ public partial class MainWindow : Window
             if (engine.TryStartControl(prompt, out var startErr))
             {
                 DirectorInputBox.Clear();
-                AppendThought($"[已启动] {_viewingGame?.Name ?? "游戏"} · 目标「{(string.IsNullOrWhiteSpace(currentInstruction) ? selectedTask?.Name ?? "默认" : currentInstruction)}」");
+                string modeTag = (selectedTask?.ReasoningMode ?? true) ? "思考" : "极速";
+                AppendThought($"[已启动 · {modeTag}] {_viewingGame?.Name ?? "游戏"} · 目标「{(string.IsNullOrWhiteSpace(currentInstruction) ? selectedTask?.Name ?? "默认" : currentInstruction)}」");
             }
             else
                 AppendThought($"[启动失败] {startErr}");
