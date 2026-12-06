@@ -1051,7 +1051,7 @@ public partial class MainWindow : Window
                     sPrompt,
                     _viewingGame.ExecutablePath,
                     keymapOverrides: null,
-                    reasoningMode: sTask?.ReasoningMode ?? true);
+                    reasoningMode: true);
 
                 runner.FrameCaptured += OnRemoteFrameReceived;
                 runner.ThoughtReceived += t => Dispatcher.BeginInvoke(() => AppendThought(t));
@@ -1081,8 +1081,7 @@ public partial class MainWindow : Window
                 _splitRunner = runner;
                 PauseButton.Content = "暂停";
                 DirectorInputBox.Clear();
-                string modeTag = (sTask?.ReasoningMode ?? true) ? "思考" : "极速";
-                AppendThought($"[已启动远程服务器 · {modeTag}] 本地游戏 {_viewingGame.Name} ↔ {srv.Name} ({info.CoreVersion})");
+                AppendThought($"[已启动远程服务器] 本地游戏 {_viewingGame.Name} ↔ {srv.Name} ({info.CoreVersion})");
             }
             catch (Exception ex)
             {
@@ -1177,13 +1176,12 @@ public partial class MainWindow : Window
             var selectedTask = DetailTaskCombo.SelectedItem as ActivityTask ?? FindTask(_viewingGame?.TaskId);
 
             string prompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, selectedTask, currentInstruction);
-            engine.SetReasoningMode(selectedTask?.ReasoningMode ?? true);
+            engine.SetReasoningMode(true);
 
             if (engine.TryStartControl(prompt, out var startErr))
             {
                 DirectorInputBox.Clear();
-                string modeTag = (selectedTask?.ReasoningMode ?? true) ? "思考" : "极速";
-                AppendThought($"[已启动 · {modeTag}] {_viewingGame?.Name ?? "游戏"} · 目标「{(string.IsNullOrWhiteSpace(currentInstruction) ? selectedTask?.Name ?? "默认" : currentInstruction)}」");
+                AppendThought($"[已启动] {_viewingGame?.Name ?? "游戏"} · 目标「{(string.IsNullOrWhiteSpace(currentInstruction) ? selectedTask?.Name ?? "默认" : currentInstruction)}」");
             }
             else
                 AppendThought($"[启动失败] {startErr}");
@@ -1474,8 +1472,6 @@ public partial class MainWindow : Window
         _editingTask = task;
         TaskEditorTitle.Text = task == null ? "新建任务提示词" : $"编辑任务提示词 · {task.Name}";
         TaskNameBox.Text = task?.Name ?? string.Empty;
-        TaskModeReasoning.IsChecked = task?.ReasoningMode ?? true;
-        TaskModeInstant.IsChecked = !(task?.ReasoningMode ?? true);
         TaskGuideBox.Text = task != null ? task.GetCombinedGuideText() : ActivityTask.DefaultPromptSkeleton;
 
         TasksListView.Visibility = Visibility.Collapsed;
@@ -1543,19 +1539,7 @@ public partial class MainWindow : Window
             }
 
             var info = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
-            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-            titleRow.Children.Add(new TextBlock { Text = task.Name, FontSize = 14.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            titleRow.Children.Add(new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)),
-                BorderBrush = (Brush)FindResource("BorderSubtle"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(7, 2, 7, 2),
-                Margin = new Thickness(8, 0, 0, 0),
-                Child = new TextBlock { Text = task.ReasoningMode ? "思考模式" : "极速模式", FontSize = 11, Foreground = (Brush)FindResource("TextSecondary") }
-            });
-            info.Children.Add(titleRow);
+            info.Children.Add(new TextBlock { Text = task.Name, FontSize = 14.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             info.Children.Add(new TextBlock
             {
                 Text = task.SummaryText(),
@@ -1612,7 +1596,7 @@ public partial class MainWindow : Window
         var task = _editingTask ?? new ActivityTask();
         if (_editingTask == null) _tasks.Add(task);
         task.Name = string.IsNullOrWhiteSpace(TaskNameBox.Text) ? "未命名任务提示词" : TaskNameBox.Text.Trim();
-        task.ReasoningMode = TaskModeReasoning.IsChecked == true;
+        task.ReasoningMode = true;
         task.Guide = TaskGuideBox.Text.Trim();
         task.Blocks.Clear();
         _store.SaveTask(task);

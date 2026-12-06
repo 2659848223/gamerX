@@ -320,26 +320,15 @@ public sealed class ActivityTask
 
     private void AppendModeAndObjective(StringBuilder sb, string objective)
     {
-        if (ReasoningMode)
-        {
-            sb.AppendLine("**运行模式**");
-            sb.AppendLine("Adaptive Thinking");
-            sb.AppendLine();
-            sb.AppendLine("**总体目标**");
-            sb.AppendLine(objective);
-            sb.AppendLine();
-            sb.AppendLine("**历史思考**");
-            sb.AppendLine("下面依次提供最多 15 轮曾触发思考的历史记录，按时间从早到晚排列。每轮包含当时的图片、动作和思考过程。未触发思考、仅输出动作的中间帧不会保留，因此各轮之间可能相隔多帧，并非连续历史；其中的信息也可能已经过时，仅供参考。");
-            sb.AppendLine("最后一轮思考代表当前计划，默认延续执行。其后为连续执行帧，相邻帧间隔 200 ms。结合最新画面判断当前计划的执行状态：若仍适用且未完成，则继续执行；若已完成，或最新观察表明计划不再适用，则重新规划。");
-        }
-        else
-        {
-            sb.AppendLine("**运行模式**");
-            sb.AppendLine("Instant");
-            sb.AppendLine();
-            sb.AppendLine("**当前目标**");
-            sb.AppendLine(objective);
-        }
+        sb.AppendLine("**运行模式**");
+        sb.AppendLine("Adaptive Thinking");
+        sb.AppendLine();
+        sb.AppendLine("**总体目标**");
+        sb.AppendLine(objective);
+        sb.AppendLine();
+        sb.AppendLine("**历史思考**");
+        sb.AppendLine("下面依次提供最多 15 轮曾触发思考的历史记录，按时间从早到晚排列。每轮包含当时的图片、动作和思考过程。未触发思考、仅输出动作的中间帧不会保留，因此各轮之间可能相隔多帧，并非连续历史；其中的信息也可能已经过时，仅供参考。");
+        sb.AppendLine("最后一轮思考代表当前计划，默认延续执行。其后为连续执行帧，相邻帧间隔 200 ms。结合最新画面判断当前计划的执行状态：若仍适用且未完成，则继续执行；若已完成，或最新观察表明计划不再适用，则重新规划。");
     }
 }
 

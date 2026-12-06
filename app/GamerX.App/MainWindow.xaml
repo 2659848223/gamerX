@@ -342,12 +342,6 @@
                             <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,16">
                                 <Button DockPanel.Dock="Left" Content="← 返回提示词列表" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToTasksClick"/>
                                 <TextBlock x:Name="TaskEditorTitle" DockPanel.Dock="Left" Text="新建任务提示词" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
-                                <Border DockPanel.Dock="Right" Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="3">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="TaskModeReasoning" Content="思考模式" GroupName="TaskInfMode" Style="{StaticResource SegmentStyle}" IsChecked="True"/>
-                                        <RadioButton x:Name="TaskModeInstant" Content="极速模式" GroupName="TaskInfMode" Style="{StaticResource SegmentStyle}"/>
-                                    </StackPanel>
-                                </Border>
                             </DockPanel>
 
                             <StackPanel Grid.Row="1" Margin="0,0,0,14">
