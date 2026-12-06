@@ -588,7 +588,7 @@ public sealed class SplitModeRunner : IDisposable
                 if (hwnd == nint.Zero)
                 {
                     ReleaseAllKeys();
-                    ErrorReceived?.Invoke("游戏窗口已关闭，已自动停止分离控制。");
+                    ErrorReceived?.Invoke("游戏窗口已关闭，已自动停止远程服务器控制。");
                     _state = 0;
                     SignalPlayback();
                     Stopped?.Invoke();

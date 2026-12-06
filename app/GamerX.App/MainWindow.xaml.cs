@@ -472,9 +472,9 @@ public partial class MainWindow : Window
         {
             var srv = FindServer(game.ServerId);
             HomeModelBadge.Text = srv != null
-                ? $"分离：{srv.Name}"
-                : "分离：未选择服务器";
-            PreviewHintText.Text = "分离模式：请先点击右上角「启动游戏」，再输入提示词点击「启动」（画面与操控在本地，推理在远端服务器）";
+                ? $"远程服务器：{srv.Name}"
+                : "远程服务器：未选择";
+            PreviewHintText.Text = "远程服务器模式：请先点击右上角「启动游戏」，再输入提示词点击「启动」（画面与操控在本地，推理在远程服务器）";
         }
         else
         {
@@ -705,7 +705,7 @@ public partial class MainWindow : Window
 
     private Border MakeGameIconBadge(GameProfile game)
     {
-        var icon = game.RunMode == GameRunMode.Local ? GetExeIcon(game.ExecutablePath) : null;
+        var icon = game.RunMode != GameRunMode.Hosted ? GetExeIcon(game.ExecutablePath) : null;
         var box = new Border
         {
             Width = 40,
@@ -1010,7 +1010,7 @@ public partial class MainWindow : Window
         {
             if (string.IsNullOrWhiteSpace(_viewingGame.ExecutablePath))
             {
-                AppendThought("[启动失败] 分离模式需要先在游戏设置中指定本地游戏 .exe 路径。");
+                AppendThought("[启动失败] 远程服务器模式需要先在游戏设置中指定本地游戏 .exe 路径。");
                 return;
             }
             if (SplitModeRunner.FindGameMainWindow(_viewingGame.ExecutablePath) == nint.Zero)
@@ -1068,7 +1068,7 @@ public partial class MainWindow : Window
                 runner.Stopped += () => Dispatcher.BeginInvoke(() =>
                 {
                     PauseButton.Content = "暂停";
-                    PreviewHintText.Text = "分离模式已停止。";
+                    PreviewHintText.Text = "远程服务器控制已停止。";
                 });
 
                 if (!runner.TryStart(out var splitErr))
@@ -1082,7 +1082,7 @@ public partial class MainWindow : Window
                 PauseButton.Content = "暂停";
                 DirectorInputBox.Clear();
                 string modeTag = (sTask?.ReasoningMode ?? true) ? "思考" : "极速";
-                AppendThought($"[已启动分离模式 · {modeTag}] 本地游戏 {_viewingGame.Name} ↔ 远端推理 {srv.Name} ({info.CoreVersion})");
+                AppendThought($"[已启动远程服务器 · {modeTag}] 本地游戏 {_viewingGame.Name} ↔ {srv.Name} ({info.CoreVersion})");
             }
             catch (Exception ex)
             {
@@ -1219,13 +1219,13 @@ public partial class MainWindow : Window
             {
                 _splitRunner.Pause();
                 PauseButton.Content = "继续";
-                AppendThought("[已暂停] 分离模式已暂停并释放全部按键。");
+                AppendThought("[已暂停] 远程服务器控制已暂停并释放全部按键。");
             }
             else if (_splitRunner.IsPaused)
             {
                 _splitRunner.Resume();
                 PauseButton.Content = "暂停";
-                AppendThought("[已恢复] 分离模式继续执行。");
+                AppendThought("[已恢复] 远程服务器控制继续执行。");
             }
             return;
         }
@@ -1278,11 +1278,11 @@ public partial class MainWindow : Window
             PauseButton.Content = "暂停";
             PreviewImage.Source = null;
             PreviewPlaceholder.Visibility = Visibility.Visible;
-            PreviewHintText.Text = "已停止分离模式，输入提示词后点击「启动」可随时重新开始";
+            PreviewHintText.Text = "已停止远程服务器控制，输入提示词后点击「启动」可随时重新开始";
             MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
             ActiveKeysPanel.Children.Clear();
             ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
-            AppendThought("[已停止] 分离控制已结束，远端会话状态已重置。");
+            AppendThought("[已停止] 远程服务器控制已结束，远端会话状态已重置。");
             return;
         }
 
@@ -1795,7 +1795,7 @@ public partial class MainWindow : Window
             }
 
             ServerCompStackDot.Background = info.SupportsHosted ? green : amber;
-            string modeStack = info.SupportsHosted ? "托管 + 分离模式 ✓" : "分离推理模式 ✓";
+            string modeStack = info.SupportsHosted ? "托管 + 远程服务器 ✓" : "远程服务器推理 ✓";
             ServerCompStackText.Text = $"{modeStack} · Temp {info.Temperature:0.00} · Top-P {info.TopP:0.00}";
         }
         else
@@ -2290,7 +2290,7 @@ public partial class MainWindow : Window
 
         if (info.InferenceReady)
         {
-            string readyText = info.SupportsHosted ? "已就绪" : "已就绪（仅分离）";
+            string readyText = info.SupportsHosted ? "已就绪" : "已就绪（远程推理）";
             _serverStatuses[srv.Id] = (readyText, Color.FromRgb(0x16, 0xA3, 0x4A), $"{info.CoreVersion}\n{info.GpuInfo}");
             RenderServersCards();
             return;
@@ -2336,7 +2336,7 @@ public partial class MainWindow : Window
 
                         if (info.InferenceReady)
                         {
-                            string readyText = info.SupportsHosted ? "已就绪" : "已就绪（仅分离）";
+                            string readyText = info.SupportsHosted ? "已就绪" : "已就绪（远程推理）";
                             Dispatcher.Invoke(() =>
                             {
                                 _serverStatuses[srv.Id] = (readyText, Color.FromRgb(0x16, 0xA3, 0x4A), $"{info.CoreVersion}\n{info.GpuInfo}");

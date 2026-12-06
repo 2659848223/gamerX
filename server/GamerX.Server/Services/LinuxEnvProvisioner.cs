@@ -205,7 +205,7 @@ public sealed class LinuxEnvProvisioner
             }
 
             Status = HostedStackAvailable ? $"ready ({_native.LoadedModelFile})" : $"split-only ({_native.LoadedModelFile})";
-            CurrentStep = HostedStackAvailable ? "已就绪" : "已就绪（仅分离）";
+            CurrentStep = HostedStackAvailable ? "已就绪" : "已就绪（远程推理）";
             Log($"环境部署完成: {Status}");
         }
         catch (Exception ex)
@@ -305,7 +305,7 @@ public sealed class LinuxEnvProvisioner
         if (exitCode != 0)
         {
             HostedStackAvailable = false;
-            Log($"托管显示栈未启用（分离模式不受影响）: {output.Trim()}");
+            Log($"托管显示栈未启用（远程服务器模式不受影响）: {output.Trim()}");
         }
         else
         {
@@ -463,14 +463,14 @@ for f in /etc/vulkan/icd.d/nvidia_icd.json /usr/share/vulkan/icd.d/nvidia_icd.js
   [[ -f "$f" ]] && VK_ICD="$f" && break
 done
 if [[ -z "$VK_ICD" ]]; then
-  echo "未检测到 NVIDIA Vulkan ICD (nvidia_icd.json)，纯 compute CUDA 容器仅运行分离模式" >&2
+  echo "未检测到 NVIDIA Vulkan ICD (nvidia_icd.json)，纯 compute CUDA 容器仅运行远程服务器推理模式" >&2
   exit 1
 fi
 if [[ ! -c /dev/uinput ]]; then
   $SUDO modprobe uinput 2>/dev/null || true
 fi
 if [[ ! -c /dev/uinput ]]; then
-  echo "未检测到 /dev/uinput 设备，纯 compute 容器仅运行分离模式" >&2
+  echo "未检测到 /dev/uinput 设备，纯 compute 容器仅运行远程服务器推理模式" >&2
   exit 1
 fi
 

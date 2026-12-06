@@ -25,7 +25,7 @@ public sealed class GameProfile
     public string ModeLabel => RunMode switch
     {
         GameRunMode.Hosted => "托管",
-        GameRunMode.Split => "分离",
+        GameRunMode.Split => "远程服务器",
         _ => "本地"
     };
 

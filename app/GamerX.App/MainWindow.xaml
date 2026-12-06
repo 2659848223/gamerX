@@ -233,7 +233,7 @@
                                 <Border DockPanel.Dock="Right" Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="3">
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton x:Name="ModeLocal" Content="本地" GroupName="GameMode" Style="{StaticResource SegmentStyle}" IsChecked="True" Checked="OnGameModeChanged"/>
-                                        <RadioButton x:Name="ModeSplit" Content="分离" GroupName="GameMode" Style="{StaticResource SegmentStyle}" Checked="OnGameModeChanged"/>
+                                        <RadioButton x:Name="ModeSplit" Content="远程服务器" GroupName="GameMode" Style="{StaticResource SegmentStyle}" Checked="OnGameModeChanged"/>
                                         <RadioButton x:Name="ModeHosted" Content="托管" GroupName="GameMode" Style="{StaticResource SegmentStyle}" Checked="OnGameModeChanged"/>
                                     </StackPanel>
                                 </Border>
@@ -243,7 +243,7 @@
                                     BorderThickness="1" CornerRadius="10" Padding="28,36" Margin="0,4,0,18">
                                 <StackPanel HorizontalAlignment="Center">
                                     <TextBlock Text="敬请期待" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="远端虚拟化托管模式正在完善中，当前请使用「本地」或「分离」模式。" FontSize="12.5"
+                                    <TextBlock Text="远端虚拟化托管模式正在完善中，当前请使用「本地」或「远程服务器」模式。" FontSize="12.5"
                                                Foreground="{StaticResource TextSecondary}" Margin="0,8,0,0" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
