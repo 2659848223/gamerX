@@ -143,13 +143,48 @@ jobs:
           New-Item -ItemType Directory -Force -Path app/GamerX.App/server | Out-Null
           Copy-Item -Force server/publish-linux/gamerXserver app/GamerX.App/server/gamerXserver
 
-      - name: Publish portable Windows x64 client
+      - name: Publish portable Windows x64 client (single-file + bundled VC++ redist)
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish app/GamerX.App/GamerX.App.csproj `
             -c Release -r win-x64 --self-contained true `
+            /p:PublishSingleFile=true `
+            /p:IncludeNativeLibrariesForSelfExtract=true `
+            /p:EnableCompressionInSingleFile=true `
+            /p:DebugType=none `
+            /p:DebugSymbols=false `
             -o dist/GamerX-win-x64
+
+          # Bundle official MSVC 2022 redistributable DLLs required by gamerx_core.dll
+          # so clean Windows machines can run immediately without installing VC++ Redistributable.
+          $redistRoots = @(
+            $env:VCToolsRedistDir,
+            "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC",
+            "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Redist\MSVC",
+            "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Redist\MSVC"
+          ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) }
+
+          $needDlls = @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll")
+          foreach ($dll in $needDlls) {
+            $found = $null
+            foreach ($root in $redistRoots) {
+              $found = Get-ChildItem -Path $root -Recurse -Filter $dll -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore|spectre|debug' } |
+                Sort-Object FullName -Descending |
+                Select-Object -First 1
+              if ($found) { break }
+            }
+            if (-not $found) { throw "Failed to locate MSVC redist DLL: $dll" }
+            Copy-Item -Force $found.FullName (Join-Path "dist/GamerX-win-x64" $dll)
+          }
+
+          # Verify portable layout is complete and clean
+          foreach ($req in @("GamerX.App.exe", "gamerx_core.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll", "server/gamerXserver")) {
+            $p = Join-Path "dist/GamerX-win-x64" $req
+            if (-not (Test-Path $p)) { throw "Missing portable release file: $p" }
+          }
+          Get-ChildItem -Recurse dist/GamerX-win-x64 | Select-Object FullName, Length | Format-Table -AutoSize
 
       - name: Package release archives & SHA256SUMS
         shell: pwsh
