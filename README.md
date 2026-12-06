@@ -1,86 +1,116 @@
-# Lumine Pilot
+# gamerX
 
-Lumine Pilot 将 Lumine 2 的帧推理、相对键鼠输入和多阶段任务调度接入同一个控制台。程序提供 Windows 分离穿透和 Linux 单卡容器两种运行模式，并附带用于本地验收的 Mock 驱动。
+面向 **Lumine 2（Qwen3.5-9B 混合架构）** 的原生跨端 AI 游戏控制平台：由 **Windows C++20 原生推理与控制核心（`gamerx_core.dll`）**、**C# WPF (.NET 8) 桌面控制台（`GamerX.App`）** 与 **Linux x64 单文件推理/托管服务端（`gamerXserver`）** 组成，全程基于内嵌 `llama.cpp` + `mtmd` + CUDA 实现，零 Python 运行时依赖。
 
-```mermaid
-flowchart LR
-    UI["Windows 启动器与 React 控制台"] <-->|"REST、遥测与人工接管"| Hub["FastAPI 控制中枢"]
-    Hub --> Loop["ControlLoop 5 Hz 抓帧、30 Hz 动作、急停"]
-    Hub --> Tasks["YAML、Cron 与 Watcher"]
-    Tasks --> Loop
-    Loop --> Standalone["Windows 桌面游戏、DXGI 或 MSS、SendInput"]
-    Standalone --> Tunnel["EasyTier 用户态优先、cloudflared 回退"]
-    Tunnel --> Remote["远端 Linux 或 Colab 的 Lumine 2"]
-    Loop --> Linux["单卡 Linux 宿主机"]
-    Linux --> Game["Gamescope 1080p 游戏容器"]
-    Linux --> Model["环回地址上的 Lumine 2 推理容器"]
-    Linux --> Web["输入控制与 MediaMTX 容器"]
-    Game -->|"PipeWire 画面与音频"| Web
-    Web -->|"NVENC WebRTC"| UI
-    Web -->|"独立 uinput 键盘与相对鼠标"| Game
+---
+
+## 核心特性
+
+### 三种运行模式
+- **本地模式（Local）**：游戏画面采集（DXGI）、视觉语言推理（内嵌 `gamerx_core.dll` + CUDA）与 30 Hz 键鼠操控（`SendInput`）全部运行在本机 Windows；启动客户端时按需懒加载 CUDA，待机内存占用 < 80 MB。
+- **分离模式（Split）**：游戏运行与 30 Hz 操控留在本机 Windows（零本地显存/CUDA 占用），画面以原生二进制 JPEG（`POST /api/infer/step-bin` + 会话级 `POST /api/infer/session`）发往远端 Linux GPU 节点执行推理。支持 `gamerXserver` 直连、SSH 自动部署、Google Colab（`colab ssh --proxy-mode` 本地端口转发）与 Cloudflare 隧道。
+- **托管模式（Hosted）**：游戏与推理均运行在远端 Linux GPU 服务器（Gamescope + RTSP 推流 + `uinput` 独占输入租约），客户端实时预览画面并随时接管操作。
+
+### 推理与控制引擎（纯 `llama.cpp` 路线）
+- **GPU 端字节级 `ACTION_GRAMMAR` 约束采样**：通过 `llama.cpp` 后端采样链（`llama_set_sampler`）将 85 个官方合法按键与 6 切片动作语法树驻留在 GPU，并启用「仅回传选中 Token ID」（`gpu_sample_token_only`），消除全词表 logits/probs 主机回读。
+- **GPU 直通 MTP 投机解码**：启用 `llama_set_embeddings_nextn_dev` + `llama_set_ctx_state_src` 在显存内直接传递隐藏态，配合双槽独立 GPU 语法掩码（`gx_action_mask_0 / gx_action_mask_1`）对所有语法状态切换无限制投机验证。
+- **SASH 混合缓存管理**：针对 Qwen3.5 的 24 层 Gated DeltaNet + 8 层 GQA 混合记忆，使用 `LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY | LLAMA_STATE_SEQ_FLAGS_ON_DEVICE` 进行系统前缀快照保护与异常回滚校验。
+- **极速模式 / 思考模式显式透传**：完整对齐 `LumineResearch/Lumine2` 官方中文系统提示词（`Instant` 与 `Adaptive Thinking`、`按键约束`、`当前游戏的基础按键介绍`），通过显式 `reasoningMode` 标志控制推理模式，不再靠全文关键字猜测。
+- **零等待 30 Hz 动作调度**：收到动作后立即唤醒执行第 1 片，后续 5 片按 `Stopwatch` / `steady_clock` 绝对时间戳精准调度，并在暂停、切窗或响应过期时自动丢弃陈旧动作；支持 `Ctrl+F12` 全局硬件级急停与目标窗口自动守护（含 UE `*-Win64-Shipping.exe` 子进程匹配与首帧黑屏过滤）。
+- **可视化模型与服务器管理**：客户端支持本地与远端服务端 `Lumine2` 主模型 + `mmproj` 视觉投影的仓库浏览、已下载状态区分、16 线程断点续传下载、实时进度条展示与一键删除。
+
+---
+
+## 目录结构
+
+```text
+gamerX/
+├── native/                     # C++20 核心引擎（Windows DLL + Linux 服务端共享推理源码）
+│   ├── include/gamerx_capi.h   # 面向 C# P/Invoke 的本地 C ABI
+│   ├── src/engine/             # LumineEngine（llama.cpp + mtmd + GPU 采样 + MTP + SASH）
+│   ├── src/protocol/           # Lumine 2 85 键映射、字节级 ActionGrammar、6 切片解析器
+│   ├── src/capture/            # Windows DXGI 抓帧与 720p 下采样
+│   ├── src/input/              # Windows 30 Hz SendInput、急停钩子、环境体检
+│   ├── src/control/            # 本地 5 Hz 观察 + 30 Hz 动作调度主循环
+│   ├── src/server_capi.cpp     # Linux libgamerx_infer.so C ABI（不强制放大低分辨率帧）
+│   ├── tests/                  # C++ 协议与语法单元测试（gamerx_protocol_tests）
+│   ├── CMakeLists.txt          # Windows DLL 构建脚本
+│   ├── CMakeLists.server.txt   # Linux CUDA libgamerx_infer.so 构建脚本
+│   └── build.cmd               # Windows 一键构建脚本
+├── server/                     # Linux x64 统一单文件服务端（.NET 8）
+│   ├── GamerX.Server/          # HTTP/WS 接口、16 线程分片下载器、自动 CUDA 编译托管
+│   └── pack_native_src.ps1     # 打包 native + llama.cpp 源码嵌入服务端二进制
+├── app/                        # Windows 桌面控制台（C# WPF .NET 8）
+│   ├── GamerX.sln
+│   └── GamerX.App/             # 游戏/任务/按键/核心/服务器管理、SplitModeRunner
+└── third_party/llama.cpp/      # 内嵌 llama.cpp + mtmd 源码
 ```
 
-## 本地安装
+---
 
-开发机使用 Python 3.12 或更新版本、uv、Node.js 和 npm。Windows PowerShell 中从仓库根目录运行：
+## 构建与运行
+
+### 环境要求
+- **Windows 客户端与本地核心**：Visual Studio 2022（MSVC x64）、CUDA Toolkit 12.8+、CMake 3.24+、Ninja、.NET 8 SDK。
+- **远端 Linux GPU 节点（分离/托管模式）**：NVIDIA GPU + CUDA Toolkit（首次连接由 `gamerXserver` 自动检测 SM 架构并编译 `libgamerx_infer.so`，并发上限 12 线程）。
+
+### 0. 拉取并打补丁 `third_party/llama.cpp`
 
 ```powershell
-uv venv --allow-existing --python 3.12 .venv
-uv pip install --python .\.venv\Scripts\python.exe -e '.[test,windows]'
-npm.cmd --prefix frontend install
-npm.cmd --prefix frontend run build
+git clone https://github.com/ggml-org/llama.cpp.git third_party/llama.cpp
+git -C third_party/llama.cpp checkout 7258196
+git -C third_party/llama.cpp apply ..\..\patches\llama_cpp_gamerx.patch
 ```
 
-启动 Mock 控制台后访问 [本地控制台](http://127.0.0.1:8765)。可以在向导中切换两种 Mock 模式。
+### 1. 编译本地 C++ 核心与运行单元测试
 
 ```powershell
-.\.venv\Scripts\python.exe -m backend
+# 编译 gamerx_core.dll 与 protocol tests
+cmd /c native\build.cmd
+
+# 运行协议与 ActionGrammar 单元测试
+.\native\build\gamerx_protocol_tests.exe
 ```
 
-启动并自动关闭实际 Mock 验收进程：
+### 2. 打包原生源码并发布 Linux `gamerXserver`
 
 ```powershell
-.\.venv\Scripts\python.exe .\tests\smoke_local.py
+# 将 native + third_party/llama.cpp 打包为嵌入式资源
+powershell -ExecutionPolicy Bypass -File server\pack_native_src.ps1
+
+# 发布 Linux x64 单文件服务端并放入客户端内置目录
+dotnet publish server\GamerX.Server\GamerX.Server.csproj -c Release -r linux-x64 --self-contained true /p:PublishSingleFile=true -o server\publish-linux
+Copy-Item -Force server\publish-linux\gamerXserver app\GamerX.App\server\gamerXserver
 ```
 
-## 模式 1　Windows 分离穿透
+### 3. 编译并运行 Windows WPF 客户端
 
 ```powershell
-.\.venv\Scripts\python.exe -m desktop
+dotnet build app\GamerX.sln -c Release
+.\app\GamerX.App\bin\Release\net8.0-windows\GamerX.App.exe
 ```
 
-1. 在控制台选择分离穿透，先检查主显示器为 1920×1080、缩放为 100%，并关闭增强指针精度。用无边框游戏窗口验收悬浮 HUD。
-2. SSH 入口支持非默认端口、OpenSSH `known_hosts`、私钥和 HF 镜像。预先核对并登记服务器指纹。选择保存凭据时，Windows 将其交给系统 Credential Manager。
-3. 完全无入站端口的 Linux 或 Colab 使用「生成配对命令」。将命令交给远端，并把远端的 `LUMINE_PAIR` 签名行填回向导。有 HTTPS 回调服务时，可在本地后端设置 `LUMINE_PAIR_CALLBACK_BASE_URL`。远端 HTTP 网关使用 Bearer 凭据。
-4. EasyTier 优先连接，可通过 `easytier_executable` 指定 Windows 二进制路径。失败时尝试已配对的 cloudflared HTTPS 地址。启用托管后可用 `Ctrl+F12` 或控制台急停释放按键。
+---
 
-Colab 使用 [缓存 Notebook](deploy/colab/lumine2_colab_g4_cached.ipynb)。Notebook 将环境缓存压缩到 Google Drive，同型号 GPU 与兼容环境可以复用缓存。创建云端运行时前请按账号许可检查算力，在 Colab 侧结束该运行时即可回收计算资源。
+## 使用 Google Colab（推荐方式：`colab-cli`）
 
-## 模式 2　Linux 单卡容器
-
-宿主机需要支持 Lumine 2 的 NVIDIA GPU、合适的 NVIDIA 驱动、Docker Compose、NVIDIA Container Toolkit、systemd、udev 和 `python3-evdev`。可从 Windows 向导通过 SSH 部署，也可在 Linux 仓库根目录执行下面的一行命令。先把 WebUI 访问令牌存入当前终端的 `LUMINE_API_TOKEN` 环境变量。
-
-```bash
-bash deploy/linux-single-gpu/up.sh
-```
-
-`up.sh` 初始化独立输入设备，再启动三个服务。WebUI 使用 `LUMINE_WEBUI_PORT`，默认 8765。远程访问在信任的网络内使用，跨网络访问可交给 HTTPS 反向代理。浏览器可从 URL 的 `#token=` 片段导入 WebUI 令牌。视频 ICE 默认使用 8189，可用 `LUMINE_WEBRTC_HOSTS` 提供浏览器可达的宿主机地址。
-
-`LUMINE_MODEL_DIR` 可指定宿主机上的完整模型目录。首次使用持久化模型卷时会下载权重并完成环境安装。兼容的 24 GB 显卡可设置 `LUMINE_MAX_LEN=65536`，为游戏留出显存。Steam 登录、游戏安装和 Proton 首次设置在游戏容器的持久化目录中完成。
-
-## YAML、Cron 与导演指令
-
-[任务模板](configs/tasks/daily_routine_example.yaml) 提供三个阶段和一个 Asia/Shanghai Cron 示例。系统提示包含一个 `<instruction>`。阶段切换先释放输入并调用 `POST /reset`，随后替换阶段指令。Watcher 支持思考正则和每 3–5 秒检查一次的 RGB 区域规则，`watch.match` 可设为 `any` 或 `all`。调度在当前后端进程存活期间执行。
-
-导演功能默认关闭。启用前，将 [上游补丁](patches/server_director_inject.patch) 应用到 Lumine 2 提交 `149cc3eef35ed3289e6f9b0322eeb4cd749dea47`，并为本项目后端设置 `LUMINE_DIRECTOR_INJECT=1`。Linux 部署页上的开关会同时构建带补丁的推理镜像并启用后端功能。适配器通过 `/health` 确认可用能力，然后将临时指令附在下一帧，系统提示保持当前阶段内容。
-
-## 验收
+无需第三方穿透隧道，可直接通过 Google Colab 官方 CLI 的 WebSocket SSH 桥接将远端 `17650` 端口转发到本机：
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -v
-npm.cmd --prefix frontend run build
-.\.venv\Scripts\python.exe .\tests\smoke_local.py
-docker compose -f deploy/linux-single-gpu/docker-compose.yml config --quiet
+# 1. 创建 GPU 会话（如 G4 / A100 / L4）
+colab new -s gamerx --gpu G4
+
+# 2. 上传并在 Colab 启动 gamerXserver（监听 127.0.0.1:17650）
+colab upload -s gamerx app\GamerX.App\server\gamerXserver /content/gamerXserver
+
+# 3. 使用 colab ssh --proxy-mode 建立本地端口转发
+ssh -N -L 127.0.0.1:17650:127.0.0.1:17650 -i <私钥路径> -o ProxyCommand="colab ssh --proxy-mode -s gamerx -i <私钥路径>" root@colab-gamerx
 ```
 
-[最终验收报告](ACCEPTANCE_REPORT.md) 记录阶段提交、已验证范围和实际硬件验收项。 [上游 Lumine 2 API](https://github.com/LumineResearch/Lumine2/blob/149cc3eef35ed3289e6f9b0322eeb4cd749dea47/server/docs/API.md)
+随后在客户端「设置 → 服务器」中选择 **gamerXserver（直连）** 并填入 `http://127.0.0.1:17650` 即可连接。
+
+---
+
+## 许可证
+
+遵循仓库根目录 `LICENSE` 协议；`third_party/llama.cpp` 遵循其上游 MIT 许可证。

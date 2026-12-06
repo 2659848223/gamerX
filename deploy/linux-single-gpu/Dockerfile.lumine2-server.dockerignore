@@ -1,6 +1,0 @@
-**
-!deploy
-!deploy/linux-single-gpu
-!deploy/linux-single-gpu/start_lumine2.sh
-!patches
-!patches/server_director_inject.patch

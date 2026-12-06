@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>gamerXserver</AssemblyName>
+    <RootNamespace>GamerX.Server</RootNamespace>
+    <Version>1.0.0</Version>
+    <!-- Allow clean single-file self-contained Linux x64 publish -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\gamerx_native_src.tar.gz" LogicalName="gamerx_native_src.tar.gz" />
+  </ItemGroup>
+</Project>

@@ -1,11 +1,33 @@
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-*.egg-info/
+# Build artifacts
+native/build/
+app/*/bin/
+app/*/obj/
+app/.vs/
+server/*/bin/
+server/*/obj/
+server/*/publish/
+server/publish-linux/
 build/
 dist/
-.uinput.env
-node_modules/
-*.tsbuildinfo
+
+# Generated embedded server bundles (rebuilt via pack_native_src.ps1 & dotnet publish)
+server/GamerX.Server/Resources/gamerx_native_src.tar.gz
+app/GamerX.App/server/
+third_party/llama.cpp/
+
+# Local model & runtime downloads
+.runtime/
+*.gguf
+*.part
+*.parts/
+*.chunks
+*.verified.json
+
+# Scratch / IDE / OS
+.vs/
+.idea/
+app/.idea/
+*.user
+*.suo
+Thumbs.db
+新建 文本文档.txt
