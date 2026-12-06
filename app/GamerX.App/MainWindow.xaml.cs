@@ -267,26 +267,19 @@ public partial class MainWindow : Window
 
         string kv = string.IsNullOrWhiteSpace(core.KvCacheType) ? "f16" : core.KvCacheType.Trim().ToLowerInvariant();
         SelectComboByTag(KvCacheTypeCombo, kv, 0);
-        LocalNCtxBox.Text = Math.Clamp(core.NCtx > 0 ? core.NCtx : 32768, 4096, 262144).ToString();
+        SelectContextCombo(LocalNCtxCombo, core.NCtx > 0 ? core.NCtx : 32768);
         string ub = (core.NUbatch > 0 ? core.NUbatch : 1024).ToString();
         SelectComboByTag(NUbatchCombo, ub, 1);
         string gpuTag = core.GpuLayers == 0 ? "0" : "99";
         SelectComboByTag(LocalGpuModeCombo, gpuTag, 0);
     }
 
-    private static int ParseContextLength(string? raw, int fallback)
+    private static readonly int[] ContextPresets = [16384, 32768, 65536, 131072];
+
+    private static void SelectContextCombo(ComboBox combo, int value)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return fallback;
-        string s = raw.Trim();
-        if (s.EndsWith("k", StringComparison.OrdinalIgnoreCase))
-        {
-            string numPart = s[..^1].Trim();
-            if (double.TryParse(numPart, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double kv) && kv > 0)
-                return Math.Clamp((int)Math.Round(kv * 1024), 4096, 262144);
-        }
-        if (int.TryParse(s, out int val) && val > 0)
-            return Math.Clamp(val, 4096, 262144);
-        return fallback;
+        int best = ContextPresets.OrderBy(p => Math.Abs(p - value)).First();
+        SelectComboByTag(combo, best.ToString(), 1);
     }
 
     private static void SelectComboByTag(ComboBox combo, string tag, int fallbackIndex)
@@ -324,8 +317,7 @@ public partial class MainWindow : Window
         float temp = (float)Math.Round(TemperatureSlider.Value, 2);
         float topP = (float)Math.Round(TopPSlider.Value, 2);
         string kv = (KvCacheTypeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "f16";
-        int nCtx = ParseContextLength(LocalNCtxBox.Text, _modelLib.Core.NCtx > 0 ? _modelLib.Core.NCtx : 32768);
-        LocalNCtxBox.Text = nCtx.ToString();
+        int nCtx = int.TryParse((LocalNCtxCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int c) ? c : 32768;
         int ubatch = int.TryParse((NUbatchCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int u) ? u : 1024;
         int gpuLayers = int.TryParse((LocalGpuModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int gl) ? gl : 99;
 
@@ -1756,7 +1748,7 @@ public partial class MainWindow : Window
         // Per-server inference parameters & GPU settings
         string srvKv = string.IsNullOrWhiteSpace(server?.KvCacheType) ? "f16" : server!.KvCacheType.Trim().ToLowerInvariant();
         SelectComboByTag(ServerKvCacheTypeCombo, srvKv, 0);
-        ServerNCtxBox.Text = Math.Clamp(server != null && server.NCtx > 0 ? server.NCtx : 65536, 4096, 262144).ToString();
+        SelectContextCombo(ServerNCtxCombo, server != null && server.NCtx > 0 ? server.NCtx : 65536);
         string srvUb = (server != null && server.NUbatch > 0 ? server.NUbatch : 1024).ToString();
         SelectComboByTag(ServerNUbatchCombo, srvUb, 1);
         string srvGpuTag = (server != null && server.GpuLayers == 0) ? "0" : "99";
@@ -2203,8 +2195,7 @@ public partial class MainWindow : Window
         srv.ModelFile = GetSelectedServerModelFile()?.Trim() ?? string.Empty;
         srv.ProjectorFile = GetSelectedServerProjectorFile()?.Trim() ?? string.Empty;
         srv.KvCacheType = (ServerKvCacheTypeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "f16";
-        srv.NCtx = ParseContextLength(ServerNCtxBox.Text, srv.NCtx > 0 ? srv.NCtx : 65536);
-        ServerNCtxBox.Text = srv.NCtx.ToString();
+        srv.NCtx = int.TryParse((ServerNCtxCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ctx) && ctx > 0 ? ctx : 65536;
         srv.NUbatch = int.TryParse((ServerNUbatchCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ub) && ub > 0 ? ub : 1024;
         srv.GpuLayers = int.TryParse((ServerGpuModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int gl) ? gl : 99;
         srv.Temperature = (float)Math.Round(ServerTemperatureSlider.Value, 2);

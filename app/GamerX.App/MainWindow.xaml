@@ -550,10 +550,15 @@
                                         <ComboBoxItem Content="仅 CPU 运行 (0 层)" Tag="0"/>
                                     </ComboBox>
                                     <TextBlock Grid.Column="3" Text="上下文" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
-                                    <TextBox x:Name="LocalNCtxBox" Grid.Column="4" Height="34" Padding="10,6"
-                                             FontFamily="{StaticResource MonoFont}" FontSize="12" Text="32768"
-                                             VerticalContentAlignment="Center"
-                                             ToolTip="上下文 token 数，可填整数或简写（如 32768 / 64k / 128k，范围 4096 ~ 262144）"/>
+                                    <ComboBox x:Name="LocalNCtxCombo" Grid.Column="4" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}">
+                                        <ComboBoxItem Content="16K (16384)" Tag="16384"/>
+                                        <ComboBoxItem Content="32K (32768)" Tag="32768"/>
+                                        <ComboBoxItem Content="64K (65536)" Tag="65536"/>
+                                        <ComboBoxItem Content="128K (131072)" Tag="131072"/>
+                                    </ComboBox>
                                 </Grid>
 
                                 <Grid Margin="0,0,0,12">
@@ -858,10 +863,15 @@
                                         <ComboBoxItem Content="仅 CPU 运行 (0 层)" Tag="0"/>
                                     </ComboBox>
                                     <TextBlock Grid.Column="3" Text="上下文" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
-                                    <TextBox x:Name="ServerNCtxBox" Grid.Column="4" Height="34" Padding="10,6"
-                                             FontFamily="{StaticResource MonoFont}" FontSize="12" Text="65536"
-                                             VerticalContentAlignment="Center"
-                                             ToolTip="上下文 token 数，可填整数或简写（如 32768 / 64k / 128k，范围 4096 ~ 262144）"/>
+                                    <ComboBox x:Name="ServerNCtxCombo" Grid.Column="4" Height="34" Padding="10,6"
+                                              FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                              BorderBrush="{StaticResource BorderStrong}">
+                                        <ComboBoxItem Content="16K (16384)" Tag="16384"/>
+                                        <ComboBoxItem Content="32K (32768)" Tag="32768"/>
+                                        <ComboBoxItem Content="64K (65536)" Tag="65536"/>
+                                        <ComboBoxItem Content="128K (131072)" Tag="131072"/>
+                                    </ComboBox>
                                 </Grid>
 
                                 <Grid Margin="0,0,0,12">
