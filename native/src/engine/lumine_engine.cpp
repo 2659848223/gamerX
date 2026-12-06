@@ -1519,6 +1519,27 @@ InferResult LumineEngine::infer_rgb720(
         return LLAMA_TOKEN_NULL;
     };
 
+    constexpr int32_t kMinActionReserve = 64;
+    const int32_t max_thought_tokens = std::max(32, std::min(256, limit - kMinActionReserve));
+    std::vector<llama_token> recent_thought_tokens;
+    recent_thought_tokens.reserve(static_cast<size_t>(max_thought_tokens) + 8);
+    bool thought_degenerated = false;
+    const auto is_thought_looping = [](const std::vector<llama_token>& toks) -> bool {
+        const size_t n = toks.size();
+        for (size_t period = 1; period <= 6; ++period) {
+            if (n < period * 4) continue;
+            bool match = true;
+            for (size_t i = 0; i < period * 3; ++i) {
+                if (toks[n - 1 - i] != toks[n - 1 - i - period]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+        return false;
+    };
+
     int32_t next_logits_idx = -1;
     int32_t hidden_row = first_hidden_row;
     llama_token pending_tok = LLAMA_TOKEN_NULL;
@@ -1528,9 +1549,23 @@ InferResult LumineEngine::infer_rgb720(
             return fail_decode("Inference aborted");
         }
 
+        const bool was_in_thought = grammar_state.fsm.in_thought();
+        const bool looping_thought = was_in_thought && is_thought_looping(recent_thought_tokens);
+        const bool force_close_thought =
+            was_in_thought &&
+            grammar_state.configured &&
+            grammar_state.marker_ids[1] != LLAMA_TOKEN_NULL &&
+            (looping_thought || static_cast<int32_t>(recent_thought_tokens.size()) >= max_thought_tokens);
+
         llama_token tok = pending_tok;
         pending_tok = LLAMA_TOKEN_NULL;
-        if (tok == LLAMA_TOKEN_NULL) {
+        if (force_close_thought) {
+            if (looping_thought) {
+                thought_degenerated = true;
+            }
+            tok = grammar_state.marker_ids[1];  // Force <|thought_end|> so action block still fits in budget!
+            accepted_for_draft_kv.clear();
+        } else if (tok == LLAMA_TOKEN_NULL) {
             tok = decode_sampled(llama_sampler_sample(gpu_sampler_, ctx_, next_logits_idx), last_target_was_sparse);
         }
 
@@ -1539,6 +1574,9 @@ InferResult LumineEngine::infer_rgb720(
         }
 
         const bool finished_tok = append_and_advance_fsm(tok);
+        if (was_in_thought && grammar_state.fsm.in_thought()) {
+            recent_thought_tokens.push_back(tok);
+        }
         ++step;
         const bool last_token = finished_tok || step >= limit;
 
@@ -1549,7 +1587,7 @@ InferResult LumineEngine::infer_rgb720(
         chain_fsms[0] = grammar_state.fsm;
         int32_t n_drafts = 0;
 
-        if (mtp_enabled && !last_token && !grammar_state.fsm.complete()) {
+        if (mtp_enabled && !last_token && !force_close_thought && !grammar_state.fsm.complete()) {
             const bool in_thought = grammar_state.fsm.in_thought();
             const int32_t phase_hops = in_thought ? 1 : kMaxMtpDraftHops;
             const int32_t max_hops = std::min(phase_hops, std::max(0, limit - step));
@@ -1682,7 +1720,11 @@ InferResult LumineEngine::infer_rgb720(
             for (int32_t j = 0; j < n_drafts; ++j) {
                 const llama_token tok_verify = decode_sampled(llama_sampler_sample(gpu_sampler_, ctx_, j), last_target_was_sparse);
                 if (tok_verify == drafts[j]) {
+                    const bool draft_was_in_thought = grammar_state.fsm.in_thought();
                     const bool done_draft = append_and_advance_fsm(drafts[j]);
+                    if (draft_was_in_thought && grammar_state.fsm.in_thought()) {
+                        recent_thought_tokens.push_back(drafts[j]);
+                    }
                     accepted_for_draft_kv.push_back({drafts[j], j});
                     ++accepted;
                     ++step;
@@ -1769,7 +1811,7 @@ InferResult LumineEngine::infer_rgb720(
     // AFTER returning the action to the client so action delivery incurs 0 ms compaction stall!
     bool schedule_async_compact = false;
     bool schedule_force_full = false;
-    if (is_reasoning_mode && rec.has_thought && turn_episode && turn_episode->image_chunk) {
+    if (is_reasoning_mode && rec.has_thought && !thought_degenerated && turn_episode && turn_episode->image_chunk) {
         // Lazily read vision embedding from GPU ONLY on turns that actually produced a thought (~5% of frames).
         if (turn_episode->vision_embd.empty() && vision_gpu_direct_ && n_embd_inp_ > 0) {
             const size_t n_img_toks = mtmd_input_chunk_get_n_tokens(turn_episode->image_chunk);

@@ -71,6 +71,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path third_party/llama.cpp | Out-Null
           Push-Location third_party/llama.cpp
           git init
+          git config core.longpaths true
           git remote add origin https://github.com/ggml-org/llama.cpp.git
           git fetch --depth 1 origin $env:LLAMA_CPP_COMMIT
           git checkout --detach FETCH_HEAD
