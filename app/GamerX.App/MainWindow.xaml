@@ -39,7 +39,7 @@
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <RadioButton x:Name="TabGames" Content="游戏管理" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" IsChecked="True" Checked="OnTabChanged"/>
-                        <RadioButton x:Name="TabTasks" Content="任务" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" Checked="OnTabChanged"/>
+                        <RadioButton x:Name="TabTasks" Content="任务提示词" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" Checked="OnTabChanged"/>
                         <RadioButton x:Name="TabSettings" Content="设置" GroupName="MainTabs" Style="{StaticResource TopTabStyle}" Checked="OnTabChanged"/>
                     </StackPanel>
 
@@ -108,7 +108,7 @@
                             </StackPanel>
 
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="任务模板" FontSize="12.5" Foreground="{StaticResource TextSecondary}"
+                                <TextBlock Text="任务提示词" FontSize="12.5" Foreground="{StaticResource TextSecondary}"
                                            VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <ComboBox x:Name="DetailTaskCombo" Width="200" Height="32" Padding="8,5"
                                           FontSize="12" Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
@@ -224,7 +224,7 @@
                         </Grid>
                     </Grid>
 
-                    <!-- 1C. Game Settings Editor View (No raw keymap textbox! Just pick Keymap Group) -->
+                    <!-- 1C. Game Settings Editor View -->
                     <Border x:Name="GameEditorView" Visibility="Collapsed" Style="{StaticResource CardStyle}" VerticalAlignment="Top" MaxWidth="760" HorizontalAlignment="Center" Width="760">
                         <StackPanel>
                             <DockPanel LastChildFill="False" Margin="0,0,0,18">
@@ -242,23 +242,11 @@
                             <TextBlock Text="游戏名称" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
                             <TextBox x:Name="GameNameBox" Margin="0,0,0,14"/>
 
-                            <Grid Margin="0,0,0,14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="14"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="按键映射组（在「设置」中创建）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
-                                    <ComboBox x:Name="GameKeymapCombo" Height="34" Padding="10,6" FontSize="12.5"
-                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource BorderStrong}"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="默认任务模板（可选）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
-                                    <ComboBox x:Name="GameTaskCombo" Height="34" Padding="10,6" FontSize="12.5"
-                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource BorderStrong}"/>
-                                </StackPanel>
-                            </Grid>
+                            <StackPanel Margin="0,0,0,14">
+                                <TextBlock Text="默认任务提示词（在「任务提示词」中编写按键介绍、攻略与目标）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                                <ComboBox x:Name="GameTaskCombo" Height="34" Padding="10,6" FontSize="12.5"
+                                          Background="#FFFFFF" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource BorderStrong}"/>
+                            </StackPanel>
 
                             <StackPanel x:Name="LocalGameFields">
                                 <TextBlock Text="游戏路径 (.exe)" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
@@ -269,7 +257,7 @@
                             </StackPanel>
 
                             <StackPanel x:Name="RemoteGameFields" Visibility="Collapsed" Margin="0,0,0,16">
-                                <TextBlock Text="选择服务器（在「设置 → 服务器」中管理）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                                <TextBlock Text="选择服务器（在「设置 → 核心」中管理）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
                                 <ComboBox x:Name="GameServerCombo" Height="34" Padding="10,6" FontSize="12.5" Margin="0,0,0,14"
                                           Background="#FFFFFF" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource BorderStrong}"/>
 
@@ -294,9 +282,9 @@
                     </Border>
                 </Grid>
 
-                <!-- ==================== TAB 2: 任务（创作者模式结构化构建） ==================== -->
+                <!-- ==================== TAB 2: 任务提示词（Lumine 2 System Prompt） ==================== -->
                 <Grid x:Name="PageTasks" Visibility="Collapsed">
-                    <!-- 2A. Task List (75% centered) -->
+                    <!-- 2A. Prompt List (75% centered) -->
                     <Grid x:Name="TasksListView">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1*"/>
@@ -311,15 +299,15 @@
 
                             <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,14">
                                 <StackPanel DockPanel.Dock="Left">
-                                    <TextBlock Text="任务模板（创作者模式）" FontSize="16" FontWeight="SemiBold"/>
-                                    <TextBlock Text="用结构化模块编写并分享 Lumine 2 活动流程，玩家使用时只需输入一句提示词"
+                                    <TextBlock Text="任务提示词" FontSize="16" FontWeight="SemiBold"/>
+                                    <TextBlock Text="对应 Lumine 2 游戏 System Prompt，可直接编写基础按键介绍、玩法攻略与默认目标"
                                                FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
                                 </StackPanel>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="CancelTaskDeleteButton" Content="取消" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Margin="0,0,8,0" Click="OnCancelTaskDeleteClick"/>
                                     <Button x:Name="DeleteTasksButton" Content="删除" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnDeleteTasksClick"/>
                                     <Button x:Name="ImportTaskButton" Content="导入分享" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnImportTaskClick"/>
-                                    <Button x:Name="AddTaskButton" Content="+ 新建任务" Style="{StaticResource PrimaryButton}" Click="OnNewTaskClick"/>
+                                    <Button x:Name="AddTaskButton" Content="+ 新建提示词" Style="{StaticResource PrimaryButton}" Click="OnNewTaskClick"/>
                                 </StackPanel>
                             </DockPanel>
 
@@ -329,8 +317,8 @@
                         </Grid>
                     </Grid>
 
-                    <!-- 2B. Creator Mode Structured Task Editor -->
-                    <Border x:Name="TaskEditorView" Visibility="Collapsed" Style="{StaticResource CardStyle}" MaxWidth="800" HorizontalAlignment="Center" Width="800">
+                    <!-- 2B. System Prompt Editor -->
+                    <Border x:Name="TaskEditorView" Visibility="Collapsed" Style="{StaticResource CardStyle}" MaxWidth="820" HorizontalAlignment="Center" Width="820">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -341,8 +329,8 @@
                             </Grid.RowDefinitions>
 
                             <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,16">
-                                <Button DockPanel.Dock="Left" Content="← 返回任务列表" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToTasksClick"/>
-                                <TextBlock x:Name="TaskEditorTitle" DockPanel.Dock="Left" Text="新建任务" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                                <Button DockPanel.Dock="Left" Content="← 返回提示词列表" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToTasksClick"/>
+                                <TextBlock x:Name="TaskEditorTitle" DockPanel.Dock="Left" Text="新建任务提示词" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
                                 <Border DockPanel.Dock="Right" Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="3">
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton x:Name="TaskModeReasoning" Content="思考模式" GroupName="TaskInfMode" Style="{StaticResource SegmentStyle}" IsChecked="True"/>
@@ -352,13 +340,14 @@
                             </DockPanel>
 
                             <StackPanel Grid.Row="1" Margin="0,0,0,14">
-                                <TextBlock Text="任务名称" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                                <TextBlock Text="提示词名称" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
                                 <TextBox x:Name="TaskNameBox"/>
                             </StackPanel>
 
-                            <TextBlock Grid.Row="2" Text="任务提示词" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                            <TextBlock Grid.Row="2" Text="游戏 System Prompt（包含基础按键介绍、玩法攻略与默认目标，系统会自动补全 Lumine 2 动作输出规范）" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,6"/>
 
                             <TextBox x:Name="TaskGuideBox" Grid.Row="3" AcceptsReturn="True" TextWrapping="Wrap"
+                                     FontFamily="{StaticResource MonoFont}" FontSize="12.5"
                                      VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                                      Padding="10,8" Margin="0,0,0,14"/>
 
@@ -370,7 +359,7 @@
                     </Border>
                 </Grid>
 
-                <!-- ==================== TAB 3: 设置（核心 [本机 + 远端服务器] + 按键映射组） ==================== -->
+                <!-- ==================== TAB 3: 设置（核心 [本机 + 远端服务器]） ==================== -->
                 <Grid x:Name="PageSettings" Visibility="Collapsed">
                     <ScrollViewer x:Name="SettingsMainView" VerticalScrollBarVisibility="Auto">
                         <StackPanel MaxWidth="820" HorizontalAlignment="Center" Width="820">
@@ -389,24 +378,6 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <StackPanel x:Name="ServersCardsPanel"/>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Section 2: 按键映射组 -->
-                            <Border Style="{StaticResource CardStyle}">
-                                <StackPanel>
-                                    <DockPanel LastChildFill="False" Margin="0,0,0,12">
-                                        <StackPanel DockPanel.Dock="Left">
-                                            <TextBlock Text="按键映射组" FontSize="15" FontWeight="SemiBold"/>
-                                            <TextBlock Text="按 Lumine 2 规范结构化定义键位说明与重映射，在游戏设置中直接选用" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button x:Name="CancelKeymapDeleteButton" Content="取消" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Margin="0,0,8,0" Click="OnCancelKeymapDeleteClick"/>
-                                            <Button x:Name="DeleteKeymapsButton" Content="删除" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnDeleteKeymapsClick"/>
-                                            <Button x:Name="AddKeymapButton" Content="+ 添加映射组" Style="{StaticResource PrimaryButton}" Click="OnAddKeymapGroupClick"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                    <StackPanel x:Name="KeymapsCardsPanel"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -616,43 +587,6 @@
                         </StackPanel>
                     </StackPanel>
                     </ScrollViewer>
-
-                    <!-- Creator Mode Keymap Group Editor Sub-Page -->
-                    <Border x:Name="KeymapEditorView" Visibility="Collapsed" Style="{StaticResource CardStyle}" MaxWidth="800" HorizontalAlignment="Center" Width="800">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-
-                            <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,16">
-                                <Button DockPanel.Dock="Left" Content="← 返回设置" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToSettingsClick"/>
-                                <TextBlock x:Name="KeymapEditorTitle" DockPanel.Dock="Left" Text="添加映射组" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
-                            </DockPanel>
-
-                            <StackPanel Grid.Row="1" Margin="0,0,0,14">
-                                <TextBlock Text="映射组名称" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
-                                <TextBox x:Name="KeymapGroupNameBox"/>
-                            </StackPanel>
-
-                            <DockPanel Grid.Row="2" LastChildFill="False" Margin="0,0,0,10">
-                                <TextBlock DockPanel.Dock="Left" Text="按键说明" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-                                <Button DockPanel.Dock="Right" Content="+ 添加单键" Style="{StaticResource PrimaryButton}" Padding="10,5" FontSize="12" Click="OnAddSingleKeyRowClick"/>
-                            </DockPanel>
-
-                            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Margin="0,0,0,14">
-                                <StackPanel x:Name="KeymapRowsPanel"/>
-                            </ScrollViewer>
-
-                            <StackPanel Grid.Row="4" Orientation="Horizontal">
-                                <Button Content="保存映射组" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnSaveKeymapGroupClick"/>
-                                <Button Content="取消" Style="{StaticResource SecondaryButton}" Click="OnBackToSettingsClick"/>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
 
                     <!-- Add / Edit Server Sub-Page -->
                     <ScrollViewer x:Name="ServerEditorView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

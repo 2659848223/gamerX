@@ -91,12 +91,115 @@ public sealed class ActivityTask
         return string.IsNullOrWhiteSpace(text) ? "暂无任务提示词" : text.Replace("\r\n", " ").Replace("\n", " ");
     }
 
+    public const string DefaultPromptSkeleton =
+"""
+**当前游戏的基础按键介绍**
+基础移动
+向上/向前移动: W
+向下/向后移动: S
+向左移动: A
+向右移动: D
+
+工具与交互
+使用/攻击/确认: LB
+交互/取消/右键: RB
+
+菜单与快捷栏
+打开菜单/返回: Esc
+背包: E
+
+**游戏机制与攻略**
+在这里补充游戏的视角方式、界面说明、玩法技巧与避坑事项。
+
+**默认目标**
+在这里写下该游戏的常规游玩或通关目标。
+""";
+
+    public const string StardewValleyPrompt =
+"""
+**当前游戏的基础按键介绍**
+基础移动
+向上移动: W
+向下移动: S
+向左移动: A
+向右移动: D
+切换走路/奔跑（按住）: Shift
+
+工具、交互与战斗
+使用当前工具 / 挥舞武器 / 放置物品 / 播种 / 点击界面按钮: LB
+使用当前工具 / 挥舞武器（键盘等效）: C
+交互 / 与村民对话 / 收获作物 / 开关门与箱子 / 食用手持食物: RB
+交互 / 对话 / 收获（键盘等效）: X
+连续收获、播种或浇水: 按住 RB 并用 W A S D 沿作物移动
+
+快捷物品栏切换
+选中物品栏第 1 至 10 格: One Two Three Four Five Six Seven Eight Nine Zero
+选中物品栏第 11 格: -
+选中物品栏第 12 格: =
+滚轮切换物品栏格子: 鼠标滚轮（wheel）
+切换背包多行工具栏: Tab
+
+菜单与界面
+打开/关闭背包与游戏菜单: E
+打开/关闭菜单或关闭当前弹窗: Esc
+打开任务日志（查看当前任务清单）: F
+打开鹈鹕镇大地图: M
+打开表情轮盘: Y
+打开聊天框: T
+在背包中删除当前选中物品: Delete
+
+商店与背包整理
+在箱子或背包界面快速转移整组物品: Shift + LB
+在商店一次性购买 5 个物品: RB 或 Shift + LB
+在商店一次性购买 25 个物品: Ctrl + Shift + LB
+
+**游戏机制与攻略**
+1. 视角与鼠标操作：《星露谷物语》是 2D 俯视角像素游戏，镜头自动跟随角色移动，鼠标位移（dx/dy）仅用于移动屏幕光标。光标可用于瞄准角色周围 3×3 范围内的地块、点击对话/菜单选项、选择快捷栏物品和商店商品。
+2. 时间与体力管理：屏幕右上角显示日期、时间与金币；早上 6:00 起床，凌晨 2:00 会强制昏倒并扣除金币，建议在晚上 11:00–12:00 前返回农舍上床，靠近床铺后移动光标点击“是”或按 RB 睡觉保存进入下一天。屏幕右下角绿色竖条为体力（Energy），体力过低时可切到背包中的食物按 RB 并点击“是”食用，或直接回家睡觉。
+3. 农场日常循环：
+   - 清理农田：选中斧头按 LB 砍木头/树枝，选中十字镐按 LB 砸石头，选中镰刀按 LB 割杂草（镰刀不消耗体力）。
+   - 耕地播种浇水：选中锄头对空地按 LB 耕出农田 → 切换到种子袋对耕地按 LB 播种 → 切换到水壶对已播种地块按 LB 浇水；水壶空了时走到农场池塘或水井边按 LB 装水。
+   - 收获与出货：作物成熟后靠近按 RB 收获；走到农舍右侧的木制出货箱（Shipping Bin）旁，选中要出售的农作物或采集物按 LB/RB 放入，隔天早晨自动结算金币。
+4. 弹窗与对话处理：
+   - 遇到 NPC 对话或信件弹窗时，按 LB 或 RB 推进对话；
+   - 遇到“是否睡觉 / 是否食用”等确认框时，将鼠标移到“是”或“否”按钮上点击 LB；
+   - 如果误打开背包、地图或制作界面，按 Esc 或 E 立即关闭返回游戏画面。
+5. 行动原则：若画面处于可操作的游戏场景中，不要长时间原地发呆，优先朝可见的目标（房门、信箱、杂草/农田、出货箱、小路或 NPC）移动并交互。
+
+**默认目标**
+按当前农场与任务状态自由开展日常游玩：若还在农舍内，先走到下方房门出门并检查门口信箱；在农场中依次清理屋前杂草/树枝/石块、耕地播种防风草等种子并用水壶浇水，或沿右侧小路前往鹈鹕镇探索并与村民对话完成入门任务。
+""";
+
     /// <summary>
     /// Assemble official LumineResearch/Lumine2 Chinese system prompt
     /// matching client/prompts/games/*_cn.txt + client/prompts/modes/(reasoning|instant).txt.
+    /// Supports both structured game system prompts (with **当前游戏的基础按键介绍** / **游戏机制与攻略**)
+    /// and complete raw Lumine2 prompts.
     /// </summary>
     public string BuildLumineSystemPrompt(string gameName, KeymapGroup? keymap, string playerInstruction)
     {
+        string guideText = GetCombinedGuideText().Trim();
+        string playerText = playerInstruction?.Trim() ?? string.Empty;
+
+        // If user pasted a full official Lumine2 system prompt (already containing protocol rules), preserve it directly.
+        if (guideText.Contains("**输出格式**", StringComparison.Ordinal) ||
+            guideText.Contains("**合法按键名称**", StringComparison.Ordinal))
+        {
+            var full = new StringBuilder(guideText);
+            if (!guideText.Contains("**运行模式**", StringComparison.Ordinal))
+            {
+                full.AppendLine();
+                full.AppendLine();
+                AppendModeAndObjective(full, string.IsNullOrWhiteSpace(playerText) ? $"完成任务：{Name}" : playerText);
+            }
+            else if (!string.IsNullOrWhiteSpace(playerText))
+            {
+                full.AppendLine();
+                full.AppendLine(playerText);
+            }
+            return full.ToString();
+        }
+
         var sb = new StringBuilder();
         sb.AppendLine("你是一名经验丰富的 PC 玩家，熟练使用键盘和鼠标进行高水平操作。你熟知游戏机制和操作节奏，能够根据当前目标从实时画面中迅速提取关键信息，并做出精准决策。");
         sb.AppendLine();
@@ -156,23 +259,67 @@ public sealed class ActivityTask
         sb.AppendLine(gameName);
         sb.AppendLine();
 
-        if (keymap != null && keymap.Bindings.Count > 0)
+        bool hasEmbeddedControls =
+            guideText.Contains("**当前游戏的基础按键介绍**", StringComparison.Ordinal) ||
+            guideText.Contains("**基础按键介绍**", StringComparison.Ordinal) ||
+            guideText.Contains("**游戏机制与攻略**", StringComparison.Ordinal);
+
+        string objective;
+        if (hasEmbeddedControls)
         {
-            sb.AppendLine(keymap.FormatForLuminePrompt());
+            // Place game controls & mechanics right before **运行模式**, matching official client/prompts/games/*_cn.txt!
+            string gameKnowledge = guideText;
+            string defaultGoal = string.Empty;
+            string[] goalMarkers = ["**默认目标**", "**总体目标**", "**当前目标**"];
+            foreach (string marker in goalMarkers)
+            {
+                int idx = guideText.IndexOf(marker, StringComparison.Ordinal);
+                if (idx >= 0)
+                {
+                    gameKnowledge = guideText[..idx].Trim();
+                    defaultGoal = guideText[(idx + marker.Length)..].Trim();
+                    break;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(gameKnowledge))
+            {
+                sb.AppendLine(gameKnowledge);
+                sb.AppendLine();
+            }
+
+            if (!string.IsNullOrWhiteSpace(defaultGoal) && !string.IsNullOrWhiteSpace(playerText))
+                objective = $"{defaultGoal}\n\n{playerText}";
+            else if (!string.IsNullOrWhiteSpace(playerText))
+                objective = playerText;
+            else if (!string.IsNullOrWhiteSpace(defaultGoal))
+                objective = defaultGoal;
+            else
+                objective = $"按照上方《{gameName}》的操作按键与玩法攻略进行游玩。";
+        }
+        else
+        {
+            if (keymap != null && keymap.Bindings.Count > 0)
+            {
+                sb.AppendLine(keymap.FormatForLuminePrompt());
+            }
+
+            if (!string.IsNullOrWhiteSpace(guideText) && !string.IsNullOrWhiteSpace(playerText))
+                objective = $"{guideText}\n\n{playerText}";
+            else if (!string.IsNullOrWhiteSpace(guideText))
+                objective = guideText;
+            else if (!string.IsNullOrWhiteSpace(playerText))
+                objective = playerText;
+            else
+                objective = $"完成任务：{Name}";
         }
 
-        string guideText = GetCombinedGuideText();
-        string playerText = playerInstruction?.Trim() ?? string.Empty;
-        string objective;
-        if (!string.IsNullOrWhiteSpace(guideText) && !string.IsNullOrWhiteSpace(playerText))
-            objective = $"{guideText}\n\n{playerText}";
-        else if (!string.IsNullOrWhiteSpace(guideText))
-            objective = guideText;
-        else if (!string.IsNullOrWhiteSpace(playerText))
-            objective = playerText;
-        else
-            objective = $"完成任务：{Name}";
+        AppendModeAndObjective(sb, objective);
+        return sb.ToString();
+    }
 
+    private void AppendModeAndObjective(StringBuilder sb, string objective)
+    {
         if (ReasoningMode)
         {
             sb.AppendLine("**运行模式**");
@@ -193,8 +340,6 @@ public sealed class ActivityTask
             sb.AppendLine("**当前目标**");
             sb.AppendLine(objective);
         }
-
-        return sb.ToString();
     }
 }
 

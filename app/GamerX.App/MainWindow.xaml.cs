@@ -56,7 +56,6 @@ public partial class MainWindow : Window
 
     private List<GameProfile> _games = new();
     private List<ActivityTask> _tasks = new();
-    private List<KeymapGroup> _keymaps = new();
     private List<ServerProfile> _servers = new();
     private List<LocalModelEntry> _localModels = new();
     private List<RemoteModelEntry> _remoteModels = new();
@@ -64,28 +63,23 @@ public partial class MainWindow : Window
     private List<LocalModelEntry> _localProjectors = new();
     private List<RemoteModelEntry> _remoteProjectors = new();
     private List<UnifiedModelOption> _unifiedProjectors = new();
-    private List<string> _supportedKeys = new();
     private RemoteModelEntry? _remoteProjector;
 
     // Two-step delete mode (click Delete -> show checkboxes -> confirm)
     private bool _gameDeleteMode;
     private bool _taskDeleteMode;
-    private bool _keymapDeleteMode;
     private bool _serverDeleteMode;
 
     private readonly HashSet<string> _selectedGameIds = new();
     private readonly HashSet<string> _selectedTaskIds = new();
-    private readonly HashSet<string> _selectedKeymapIds = new();
     private readonly HashSet<string> _selectedServerIds = new();
 
     private GameProfile? _viewingGame;
     private GameProfile? _editingGame;
     private ActivityTask? _editingTask;
-    private KeymapGroup? _editingKeymap;
     private ServerProfile? _editingServer;
 
     // Working buffers for editors
-    private List<KeyBindingEntry> _draftKeyBindings = new();
     private List<ServerModelOption> _serverModelOptions = new();
     private List<ServerModelOption> _serverProjectorOptions = new();
     private List<RemoteModelEntry> _serverCatalogModels = new();
@@ -149,7 +143,6 @@ public partial class MainWindow : Window
 
         // Lazy-load native CUDA engine ONLY when actually starting a Local game!
         // Loading gamerx_core.dll + cublasLt at startup would allocate ~500MB RAM unnecessarily.
-        _supportedKeys = SplitModeRunner.OfficialCanonicalKeys.ToList();
         try
         {
             RefreshEnvironmentCheck();
@@ -211,12 +204,10 @@ public partial class MainWindow : Window
 
         _games = _store.LoadGames();
         _tasks = _store.LoadTasks();
-        _keymaps = _store.LoadKeymaps();
         _servers = _store.LoadServers();
 
         RenderGamesCards();
         RenderTasksCards();
-        RenderKeymapsCards();
         RenderServersCards();
         RebuildUnifiedModels();
     }
@@ -313,7 +304,6 @@ public partial class MainWindow : Window
         ?? _localModels.FirstOrDefault();
 
     private ActivityTask? FindTask(string? id) => string.IsNullOrEmpty(id) ? null : _tasks.FirstOrDefault(t => t.Id == id);
-    private KeymapGroup? FindKeymap(string? id) => string.IsNullOrEmpty(id) ? null : _keymaps.FirstOrDefault(k => k.Id == id);
     private ServerProfile? FindServer(string? id) => string.IsNullOrEmpty(id) ? null : _servers.FirstOrDefault(s => s.Id == id);
 
     private void RefreshModelBadge()
@@ -481,7 +471,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            ApplyGameKeymap(game);
             RefreshModelBadge();
             PreviewHintText.Text = "本地模式：请先点击右上角「启动游戏」，再输入提示词点击「启动」";
         }
@@ -645,13 +634,6 @@ public partial class MainWindow : Window
         _ => string.Empty
     };
 
-    private void ApplyGameKeymap(GameProfile game)
-    {
-        if (_engine == null) return;
-        var km = FindKeymap(game.KeymapGroupId);
-        _engine.SetKeyMap(km != null ? km.ToPhysicalOverrides() : new Dictionary<string, string>());
-    }
-
     private string GetRunLocationLabel(GameProfile game)
     {
         if (game.RunMode == GameRunMode.Local) return "本地运行";
@@ -669,10 +651,6 @@ public partial class MainWindow : Window
         GameExeBox.Text = game?.ExecutablePath ?? string.Empty;
         GameInstallerBox.Text = string.Empty;
         GameUploadProgressPanel.Visibility = Visibility.Collapsed;
-
-        GameKeymapCombo.ItemsSource = null;
-        GameKeymapCombo.ItemsSource = _keymaps;
-        GameKeymapCombo.SelectedItem = FindKeymap(game?.KeymapGroupId) ?? _keymaps.FirstOrDefault();
 
         GameTaskCombo.ItemsSource = null;
         GameTaskCombo.ItemsSource = _tasks;
@@ -935,7 +913,6 @@ public partial class MainWindow : Window
         g.RunMode = ModeHosted.IsChecked == true ? GameRunMode.Hosted
                   : ModeSplit.IsChecked == true ? GameRunMode.Split
                   : GameRunMode.Local;
-        g.KeymapGroupId = (GameKeymapCombo.SelectedItem as KeymapGroup)?.Id;
         g.TaskId = (GameTaskCombo.SelectedItem as ActivityTask)?.Id;
         g.ServerId = (GameServerCombo.SelectedItem as ServerProfile)?.Id;
         g.ExecutablePath = GameExeBox.Text.Trim();
@@ -953,7 +930,7 @@ public partial class MainWindow : Window
                     var (nativeUrl, _) = await _bootstrap.EnsureConnectedAsync(srv, msg =>
                         Dispatcher.Invoke(() => GameUploadStatusText.Text = msg));
                     var client = new GamerXServerClient(nativeUrl, srv.Token);
-                    await client.CreateOrUpdateGameAsync(g, FindKeymap(g.KeymapGroupId), FindTask(g.TaskId));
+                    await client.CreateOrUpdateGameAsync(g, null, FindTask(g.TaskId));
 
                     string installerPath = GameInstallerBox.Text.Trim();
                     if (!string.IsNullOrWhiteSpace(installerPath) && File.Exists(installerPath))
@@ -981,7 +958,6 @@ public partial class MainWindow : Window
 
         if (isNew) _games.Add(g);
         _store.SaveGame(g);
-        if (_viewingGame?.Id == g.Id) ApplyGameKeymap(g);
         RenderGamesCards();
         ShowGamesList();
     }
@@ -1015,8 +991,7 @@ public partial class MainWindow : Window
                 return;
             }
             var rTask = DetailTaskCombo.SelectedItem as ActivityTask ?? FindTask(_viewingGame.TaskId);
-            var rKeymap = FindKeymap(_viewingGame.KeymapGroupId);
-            string rPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, rKeymap, rTask, currentInstruction);
+            string rPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, rTask, currentInstruction);
             await _remoteSession.StartAiAsync(rPrompt);
             DirectorInputBox.Clear();
             AppendThought($"[已启动远程托管] {_viewingGame.Name} · 目标「{(string.IsNullOrWhiteSpace(currentInstruction) ? rTask?.Name ?? "默认" : currentInstruction)}」");
@@ -1060,8 +1035,7 @@ public partial class MainWindow : Window
                 }
 
                 var sTask = DetailTaskCombo.SelectedItem as ActivityTask ?? FindTask(_viewingGame.TaskId);
-                var sKeymap = FindKeymap(_viewingGame.KeymapGroupId);
-                string sPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, sKeymap, sTask, currentInstruction);
+                string sPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, sTask, currentInstruction);
 
                 _splitRunner?.Dispose();
                 var runner = new SplitModeRunner(
@@ -1069,7 +1043,7 @@ public partial class MainWindow : Window
                     srv.Token,
                     sPrompt,
                     _viewingGame.ExecutablePath,
-                    sKeymap?.ToPhysicalOverrides(),
+                    keymapOverrides: null,
                     reasoningMode: sTask?.ReasoningMode ?? true);
 
                 runner.FrameCaptured += OnRemoteFrameReceived;
@@ -1184,7 +1158,6 @@ public partial class MainWindow : Window
 
             if (_viewingGame != null)
             {
-                ApplyGameKeymap(_viewingGame);
                 string? procName = !string.IsNullOrWhiteSpace(resolvedLocalExe)
                     ? resolvedLocalExe
                     : (!string.IsNullOrWhiteSpace(_viewingGame.ExecutablePath)
@@ -1194,9 +1167,8 @@ public partial class MainWindow : Window
             }
 
             var selectedTask = DetailTaskCombo.SelectedItem as ActivityTask ?? FindTask(_viewingGame?.TaskId);
-            var keymap = FindKeymap(_viewingGame?.KeymapGroupId);
 
-            string prompt = _promptAssembler.BuildSystemPrompt(_viewingGame, keymap, selectedTask, currentInstruction);
+            string prompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, selectedTask, currentInstruction);
             engine.SetReasoningMode(selectedTask?.ReasoningMode ?? true);
 
             if (engine.TryStartControl(prompt, out var startErr))
@@ -1481,7 +1453,7 @@ public partial class MainWindow : Window
         ThoughtLogBox.ScrollToEnd();
     }
 
-    // ==================== TAB 2: 任务（创作者模式结构化构建） ====================
+    // ==================== TAB 2: 任务提示词（Lumine 2 System Prompt） ====================
     private void ShowTasksList()
     {
         TasksListView.Visibility = Visibility.Visible;
@@ -1491,11 +1463,11 @@ public partial class MainWindow : Window
     private void OpenTaskEditor(ActivityTask? task)
     {
         _editingTask = task;
-        TaskEditorTitle.Text = task == null ? "新建任务" : $"编辑任务 · {task.Name}";
+        TaskEditorTitle.Text = task == null ? "新建任务提示词" : $"编辑任务提示词 · {task.Name}";
         TaskNameBox.Text = task?.Name ?? string.Empty;
         TaskModeReasoning.IsChecked = task?.ReasoningMode ?? true;
         TaskModeInstant.IsChecked = !(task?.ReasoningMode ?? true);
-        TaskGuideBox.Text = task?.GetCombinedGuideText() ?? string.Empty;
+        TaskGuideBox.Text = task != null ? task.GetCombinedGuideText() : ActivityTask.DefaultPromptSkeleton;
 
         TasksListView.Visibility = Visibility.Collapsed;
         TaskEditorView.Visibility = Visibility.Visible;
@@ -1516,7 +1488,7 @@ public partial class MainWindow : Window
 
         if (_tasks.Count == 0)
         {
-            TasksCardsPanel.Children.Add(MakeEmptyCard("还没有任务模板，点击右上角「+ 新建任务」或「导入分享」。"));
+            TasksCardsPanel.Children.Add(MakeEmptyCard("还没有任务提示词，点击右上角「+ 新建提示词」或「导入分享」。"));
             return;
         }
 
@@ -1612,10 +1584,10 @@ public partial class MainWindow : Window
         }
         if (_selectedTaskIds.Count == 0)
         {
-            MessageBox.Show("请先勾选要删除的任务。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("请先勾选要删除的任务提示词。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        var res = MessageBox.Show($"确定删除选中的 {_selectedTaskIds.Count} 个任务模板吗？此操作不可撤销。",
+        var res = MessageBox.Show($"确定删除选中的 {_selectedTaskIds.Count} 个任务提示词吗？此操作不可撤销。",
             "二次确认删除", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (res != MessageBoxResult.Yes) return;
 
@@ -1630,7 +1602,7 @@ public partial class MainWindow : Window
     {
         var task = _editingTask ?? new ActivityTask();
         if (_editingTask == null) _tasks.Add(task);
-        task.Name = string.IsNullOrWhiteSpace(TaskNameBox.Text) ? "未命名任务" : TaskNameBox.Text.Trim();
+        task.Name = string.IsNullOrWhiteSpace(TaskNameBox.Text) ? "未命名任务提示词" : TaskNameBox.Text.Trim();
         task.ReasoningMode = TaskModeReasoning.IsChecked == true;
         task.Guide = TaskGuideBox.Text.Trim();
         task.Blocks.Clear();
@@ -1670,13 +1642,12 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== TAB 3: 设置（模型 + 按键映射组 + 服务器） ====================
+    // ==================== TAB 3: 设置（核心 [本机 + 远端服务器]） ====================
     private void ShowSettingsMain()
     {
         StopServerEditorPolling();
         SettingsMainView.Visibility = Visibility.Visible;
         LocalCoreEditorView.Visibility = Visibility.Collapsed;
-        KeymapEditorView.Visibility = Visibility.Collapsed;
         ServerEditorView.Visibility = Visibility.Collapsed;
         RenderServersCards();
     }
@@ -1690,7 +1661,6 @@ public partial class MainWindow : Window
         InferenceConfigStatusText.Text = string.Empty;
 
         SettingsMainView.Visibility = Visibility.Collapsed;
-        KeymapEditorView.Visibility = Visibility.Collapsed;
         ServerEditorView.Visibility = Visibility.Collapsed;
         LocalCoreEditorView.Visibility = Visibility.Visible;
     }
@@ -1700,253 +1670,6 @@ public partial class MainWindow : Window
         try { _serverEditorPollCts?.Cancel(); } catch { }
         try { _serverEditorPollCts?.Dispose(); } catch { }
         _serverEditorPollCts = null;
-    }
-
-    // --- Keymap Groups (Creator Mode) ---
-    private void OpenKeymapEditor(KeymapGroup? group)
-    {
-        _editingKeymap = group;
-        KeymapEditorTitle.Text = group == null ? "添加按键映射组" : $"编辑映射组 · {group.Name}";
-        KeymapGroupNameBox.Text = group?.Name ?? string.Empty;
-        _draftKeyBindings = group != null
-            ? group.Bindings.Select(b => new KeyBindingEntry { Key = b.Key, Action = b.Action, RemapTo = b.RemapTo }).ToList()
-            : new List<KeyBindingEntry>();
-        RenderKeymapRows();
-
-        SettingsMainView.Visibility = Visibility.Collapsed;
-        LocalCoreEditorView.Visibility = Visibility.Collapsed;
-        ServerEditorView.Visibility = Visibility.Collapsed;
-        KeymapEditorView.Visibility = Visibility.Visible;
-    }
-
-    private void RenderKeymapRows()
-    {
-        KeymapRowsPanel.Children.Clear();
-        if (_draftKeyBindings.Count == 0)
-        {
-            KeymapRowsPanel.Children.Add(MakeEmptyCard("暂无按键说明，点击右上角「+ 添加单键」添加。"));
-            return;
-        }
-
-        var remapOptions = new List<string> { "（不重映射）" };
-        remapOptions.AddRange(_supportedKeys);
-
-        foreach (var entry in _draftKeyBindings)
-        {
-            var rowBorder = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)),
-                BorderBrush = (Brush)FindResource("BorderSubtle"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(10, 7, 10, 7),
-                Margin = new Thickness(0, 0, 0, 8)
-            };
-
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var keyCombo = new ComboBox
-            {
-                ItemsSource = _supportedKeys,
-                SelectedItem = _supportedKeys.FirstOrDefault(k => string.Equals(k, entry.Key, StringComparison.OrdinalIgnoreCase)) ?? "W",
-                Height = 32,
-                Padding = new Thickness(8, 4, 8, 4),
-                FontFamily = (FontFamily)FindResource("MonoFont"),
-                FontSize = 12,
-                Background = Brushes.White
-            };
-            keyCombo.SelectionChanged += (_, _) =>
-            {
-                if (keyCombo.SelectedItem is string k) entry.Key = k;
-            };
-            Grid.SetColumn(keyCombo, 0);
-
-            var actionBox = new TextBox
-            {
-                Text = entry.Action,
-                Height = 32,
-                ToolTip = "告诉模型该按键的功能（如：向前移动、冲刺、打开背包）"
-            };
-            actionBox.TextChanged += (_, _) => entry.Action = actionBox.Text;
-            Grid.SetColumn(actionBox, 2);
-
-            var remapCombo = new ComboBox
-            {
-                ItemsSource = remapOptions,
-                SelectedItem = string.IsNullOrWhiteSpace(entry.RemapTo)
-                    ? "（不重映射）"
-                    : remapOptions.FirstOrDefault(k => string.Equals(k, entry.RemapTo, StringComparison.OrdinalIgnoreCase)) ?? "（不重映射）",
-                Height = 32,
-                Padding = new Thickness(8, 4, 8, 4),
-                FontSize = 11.5,
-                Background = Brushes.White,
-                ToolTip = "可选：物理重映射到另一个按键"
-            };
-            remapCombo.SelectionChanged += (_, _) =>
-            {
-                if (remapCombo.SelectedItem is string r)
-                    entry.RemapTo = r == "（不重映射）" ? string.Empty : r;
-            };
-            Grid.SetColumn(remapCombo, 4);
-
-            var rmBtn = new Button
-            {
-                Content = "×",
-                Style = (Style)FindResource("SecondaryButton"),
-                Padding = new Thickness(10, 4, 10, 4)
-            };
-            rmBtn.Click += (_, _) =>
-            {
-                _draftKeyBindings.Remove(entry);
-                RenderKeymapRows();
-            };
-            Grid.SetColumn(rmBtn, 6);
-
-            grid.Children.Add(keyCombo);
-            grid.Children.Add(actionBox);
-            grid.Children.Add(remapCombo);
-            grid.Children.Add(rmBtn);
-            rowBorder.Child = grid;
-            KeymapRowsPanel.Children.Add(rowBorder);
-        }
-    }
-
-    private void OnAddSingleKeyRowClick(object sender, RoutedEventArgs e)
-    {
-        _draftKeyBindings.Add(new KeyBindingEntry { Key = "W", Action = string.Empty });
-        RenderKeymapRows();
-    }
-
-    private void RenderKeymapsCards()
-    {
-        KeymapsCardsPanel.Children.Clear();
-        var groups = _keymaps;
-        _selectedKeymapIds.RemoveWhere(id => groups.All(g => g.Id != id));
-
-        CancelKeymapDeleteButton.Visibility = _keymapDeleteMode ? Visibility.Visible : Visibility.Collapsed;
-        AddKeymapButton.Visibility = _keymapDeleteMode ? Visibility.Collapsed : Visibility.Visible;
-        DeleteKeymapsButton.Style = (Style)FindResource(_keymapDeleteMode ? "DangerButton" : "SecondaryButton");
-        DeleteKeymapsButton.Content = _keymapDeleteMode
-            ? (_selectedKeymapIds.Count > 0 ? $"确认删除 ({_selectedKeymapIds.Count})" : "确认删除")
-            : "删除";
-
-        if (groups.Count == 0)
-        {
-            KeymapsCardsPanel.Children.Add(new TextBlock
-            {
-                Text = "暂无按键映射组，点击右上角「+ 添加映射组」创建。",
-                Foreground = (Brush)FindResource("TextMuted"),
-                FontSize = 12.5
-            });
-            return;
-        }
-
-        foreach (var grp in groups)
-        {
-            var row = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)),
-                BorderBrush = (Brush)FindResource("BorderSubtle"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12, 10, 12, 10),
-                Margin = new Thickness(0, 0, 0, 8)
-            };
-
-            var dock = new DockPanel();
-            if (_keymapDeleteMode)
-            {
-                var chk = new CheckBox
-                {
-                    IsChecked = _selectedKeymapIds.Contains(grp.Id),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, 0, 12, 0)
-                };
-                chk.Checked += (_, _) => { _selectedKeymapIds.Add(grp.Id); DeleteKeymapsButton.Content = $"确认删除 ({_selectedKeymapIds.Count})"; };
-                chk.Unchecked += (_, _) => { _selectedKeymapIds.Remove(grp.Id); DeleteKeymapsButton.Content = _selectedKeymapIds.Count > 0 ? $"确认删除 ({_selectedKeymapIds.Count})" : "确认删除"; };
-                DockPanel.SetDock(chk, Dock.Left);
-                dock.Children.Add(chk);
-            }
-            else
-            {
-                var editBtn = new Button { Content = "编辑", Style = (Style)FindResource("SecondaryButton"), Padding = new Thickness(10, 4, 10, 4) };
-                editBtn.Click += (_, _) => OpenKeymapEditor(grp);
-                DockPanel.SetDock(editBtn, Dock.Right);
-                dock.Children.Add(editBtn);
-            }
-
-            var info = new StackPanel();
-            info.Children.Add(new TextBlock { Text = grp.Name, FontSize = 13, FontWeight = FontWeights.SemiBold });
-            string keysPreview = string.Join(" · ", grp.Bindings.Take(6).Select(b => $"{b.Key}:{b.Action}"));
-            info.Children.Add(new TextBlock
-            {
-                Text = grp.Bindings.Count > 0 ? keysPreview : "空映射组",
-                FontSize = 11.5,
-                Foreground = (Brush)FindResource("TextSecondary"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 2, 0, 0)
-            });
-
-            dock.Children.Add(info);
-            row.Child = dock;
-            KeymapsCardsPanel.Children.Add(row);
-        }
-    }
-
-    private void OnAddKeymapGroupClick(object sender, RoutedEventArgs e) => OpenKeymapEditor(null);
-
-    private void OnSaveKeymapGroupClick(object sender, RoutedEventArgs e)
-    {
-        var grp = _editingKeymap ?? new KeymapGroup();
-        if (_editingKeymap == null) _keymaps.Add(grp);
-        grp.Name = string.IsNullOrWhiteSpace(KeymapGroupNameBox.Text) ? "未命名映射组" : KeymapGroupNameBox.Text.Trim();
-        grp.Bindings = _draftKeyBindings
-            .Where(b => !string.IsNullOrWhiteSpace(b.Key))
-            .Select(b => new KeyBindingEntry { Key = b.Key.Trim(), Action = b.Action.Trim(), RemapTo = b.RemapTo.Trim() })
-            .ToList();
-        _store.SaveKeymap(grp);
-        RenderKeymapsCards();
-        ShowSettingsMain();
-    }
-
-    private void OnCancelKeymapDeleteClick(object sender, RoutedEventArgs e)
-    {
-        _keymapDeleteMode = false;
-        _selectedKeymapIds.Clear();
-        RenderKeymapsCards();
-    }
-
-    private void OnDeleteKeymapsClick(object sender, RoutedEventArgs e)
-    {
-        if (!_keymapDeleteMode)
-        {
-            if (_keymaps.Count == 0) return;
-            _keymapDeleteMode = true;
-            _selectedKeymapIds.Clear();
-            RenderKeymapsCards();
-            return;
-        }
-        if (_selectedKeymapIds.Count == 0)
-        {
-            MessageBox.Show("请先勾选要删除的映射组。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        var res = MessageBox.Show($"确定删除选中的 {_selectedKeymapIds.Count} 个按键映射组吗？",
-            "二次确认删除", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (res != MessageBoxResult.Yes) return;
-
-        foreach (var id in _selectedKeymapIds) _store.DeleteKeymap(id);
-        _keymaps.RemoveAll(k => _selectedKeymapIds.Contains(k.Id));
-        _selectedKeymapIds.Clear();
-        _keymapDeleteMode = false;
-        RenderKeymapsCards();
     }
 
     // --- Servers (gamerXserver / SSH auto-bootstrap / Cloudflare) ---
@@ -2011,7 +1734,6 @@ public partial class MainWindow : Window
 
         SettingsMainView.Visibility = Visibility.Collapsed;
         LocalCoreEditorView.Visibility = Visibility.Collapsed;
-        KeymapEditorView.Visibility = Visibility.Collapsed;
         ServerEditorView.Visibility = Visibility.Visible;
 
         _ = RefreshServerEditorCoreAsync(server);

@@ -106,18 +106,39 @@ public sealed class JsonFolderStore : IWorkspaceStore
         var list = LoadCollection<ActivityTask>(TasksDir);
         if (list.Count == 0)
         {
+            var stardew = new ActivityTask
+            {
+                Id = "preset-stardew-valley",
+                Name = "星露谷物语",
+                ReasoningMode = true,
+                Guide = ActivityTask.StardewValleyPrompt
+            };
             var sample = new ActivityTask
             {
                 Id = "sample-daily-explore",
-                Name = "日常探索示例",
+                Name = "通用动作游戏示例",
                 ReasoningMode = true,
-                Blocks = new List<PromptBlock>
-                {
-                    new() { Kind = "流程步骤", Content = "沿主路径向前探索，遇到可交互宝箱或任务目标时靠近并交互。" },
-                    new() { Kind = "注意事项", Content = "血量偏低或遇到危险区域时优先闪避，不要卡死在墙角。" }
-                }
+                Guide =
+"""
+**当前游戏的基础按键介绍**
+基础移动
+向前移动: W
+向后移动: S
+向左移动: A
+向右移动: D
+跳跃: Space
+冲刺/闪避: Shift
+交互/拾取: F
+普通攻击: LB
+瞄准/重击: RB
+
+**默认目标**
+沿主路径向前探索，遇到可交互宝箱或任务目标时靠近并交互；血量偏低或遇到危险区域时优先闪避，不要卡死在墙角。
+"""
             };
+            SaveTask(stardew);
             SaveTask(sample);
+            list.Add(stardew);
             list.Add(sample);
         }
         return list;
