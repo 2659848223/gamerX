@@ -2127,7 +2127,8 @@ public partial class MainWindow : Window
                 }
                 catch
                 {
-                    break;
+                    try { await Task.Delay(2000, cts.Token); } catch { break; }
+                    continue;
                 }
                 try { await Task.Delay(1000, cts.Token); } catch { break; }
             }
@@ -2306,49 +2307,80 @@ public partial class MainWindow : Window
         if (!_watchingServerBootstraps.Add(srv.Id)) return;
         _ = Task.Run(async () =>
         {
+            string activeUrl = nativeUrl;
+            int consecutiveErrors = 0;
             try
             {
-                var client = new GamerXServerClient(nativeUrl, srv.Token);
-                for (int i = 0; i < 1200; i++) // up to 30 min while downloading large GGUF
+                var client = new GamerXServerClient(activeUrl, srv.Token);
+                while (true)
                 {
                     await Task.Delay(1500);
-                    var info = await client.GetInfoAsync();
-                    var (bootStatus, bootStep, _, bootLog) = await client.GetBootstrapStatusAsync();
-                    string detail = bootLog.Count > 0 ? string.Join("\n", bootLog.TakeLast(8)) : bootStatus;
+                    try
+                    {
+                        var info = await client.GetInfoAsync();
+                        var (bootStatus, bootStep, _, bootLog) = await client.GetBootstrapStatusAsync();
+                        consecutiveErrors = 0;
+                        string detail = bootLog.Count > 0 ? string.Join("\n", bootLog.TakeLast(8)) : bootStatus;
 
-                    if (info.InferenceReady)
-                    {
-                        string readyText = info.SupportsHosted ? "已就绪" : "已就绪（仅分离）";
+                        if (info.InferenceReady)
+                        {
+                            string readyText = info.SupportsHosted ? "已就绪" : "已就绪（仅分离）";
+                            Dispatcher.Invoke(() =>
+                            {
+                                _serverStatuses[srv.Id] = (readyText, Color.FromRgb(0x16, 0xA3, 0x4A), $"{info.CoreVersion}\n{info.GpuInfo}");
+                                RenderServersCards();
+                            });
+                            return;
+                        }
+                        if (bootStatus.StartsWith("error", StringComparison.OrdinalIgnoreCase) ||
+                            bootStatus.Equals("failed", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string failText = !string.IsNullOrWhiteSpace(bootStep) ? bootStep : $"部署失败：{bootStatus}";
+                            Dispatcher.Invoke(() =>
+                            {
+                                _serverStatuses[srv.Id] = (failText, Color.FromRgb(0xEF, 0x44, 0x44), detail);
+                                RenderServersCards();
+                            });
+                            return;
+                        }
+                        string liveStep = !string.IsNullOrWhiteSpace(bootStep)
+                            ? bootStep
+                            : (!string.IsNullOrWhiteSpace(info.BootstrapStep)
+                                ? info.BootstrapStep
+                                : (bootLog.Count > 0 ? bootLog[^1] : $"状态: {bootStatus}"));
                         Dispatcher.Invoke(() =>
                         {
-                            _serverStatuses[srv.Id] = (readyText, Color.FromRgb(0x16, 0xA3, 0x4A), $"{info.CoreVersion}\n{info.GpuInfo}");
+                            _serverStatuses[srv.Id] = (liveStep, Color.FromRgb(0xF5, 0x9E, 0x0B), detail);
                             RenderServersCards();
                         });
-                        return;
                     }
-                    if (bootStatus.StartsWith("error", StringComparison.OrdinalIgnoreCase))
+                    catch (Exception ex)
                     {
-                        string failText = !string.IsNullOrWhiteSpace(bootStep) ? bootStep : $"部署失败：{bootStatus}";
-                        Dispatcher.Invoke(() =>
+                        consecutiveErrors++;
+                        if (consecutiveErrors == 3)
                         {
-                            _serverStatuses[srv.Id] = (failText, Color.FromRgb(0xEF, 0x44, 0x44), detail);
-                            RenderServersCards();
-                        });
-                        return;
+                            try
+                            {
+                                var (reconnectedUrl, _) = await _bootstrap.EnsureConnectedAsync(srv);
+                                activeUrl = reconnectedUrl;
+                                client = new GamerXServerClient(activeUrl, srv.Token);
+                                consecutiveErrors = 0;
+                                continue;
+                            }
+                            catch { }
+                        }
+                        if (consecutiveErrors >= 6)
+                        {
+                            Dispatcher.Invoke(() =>
+                            {
+                                _serverStatuses[srv.Id] = ("状态连接中断（点击「连接」重试）", Color.FromRgb(0xEF, 0x44, 0x44), ex.Message);
+                                RenderServersCards();
+                            });
+                            return;
+                        }
                     }
-                    string liveStep = !string.IsNullOrWhiteSpace(bootStep)
-                        ? bootStep
-                        : (!string.IsNullOrWhiteSpace(info.BootstrapStep)
-                            ? info.BootstrapStep
-                            : (bootLog.Count > 0 ? bootLog[^1] : $"状态: {bootStatus}"));
-                    Dispatcher.Invoke(() =>
-                    {
-                        _serverStatuses[srv.Id] = (liveStep, Color.FromRgb(0xF5, 0x9E, 0x0B), detail);
-                        RenderServersCards();
-                    });
                 }
             }
-            catch { /* connection lost; user can reconnect */ }
             finally
             {
                 _watchingServerBootstraps.Remove(srv.Id);

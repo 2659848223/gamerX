@@ -97,7 +97,10 @@ public sealed class ServerBootstrapService : IDisposable
             };
 
             onProgress?.Invoke($"正在通过 SSH 连接 {profile.SshUser}@{profile.SshHost}:{profile.SshPort} ...");
-            var ssh = new SshClient(connInfo);
+            var ssh = new SshClient(connInfo)
+            {
+                KeepAliveInterval = TimeSpan.FromSeconds(15)
+            };
             ssh.Connect();
 
             try

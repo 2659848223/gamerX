@@ -1,9 +1,13 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "engine/sash_memory.hpp"
@@ -18,6 +22,7 @@ struct mtmd_context;
 namespace gamerx::engine {
 
 struct ActionGrammarGpuState;
+struct CachedEpisode;
 
 struct InferTiming {
     double lock_wait_ms = 0.0;
@@ -88,6 +93,14 @@ private:
 
     bool apply_sash_maintenance(const std::string& system_prompt, std::string& error_out);
     bool eval_system_prefix(const std::string& system_prompt, int32_t& n_past, std::string& error_out);
+    bool capture_partial_checkpoint(std::vector<uint8_t>& out_buf);
+    bool restore_partial_checkpoint(const std::vector<uint8_t>& buf, int32_t expected_pos);
+    bool replay_episode_locked(const CachedEpisode& ep, int32_t& n_past, std::string& error_out);
+    bool compact_episodes_locked(const std::string& system_prompt, bool force_full_rebuild, std::string& error_out);
+    void start_compact_worker();
+    void stop_compact_worker();
+    void cancel_pending_compaction();
+    void compact_worker_loop();
     void rollback_turn(int32_t start_pos);
 
     mutable std::mutex mu_;
@@ -99,9 +112,25 @@ private:
     llama_sampler* gpu_mtp_sampler_ = nullptr;
     ActionGrammarGpuState* grammar_state_ = nullptr;
     int32_t n_embd_ = 0;
+    int32_t n_embd_inp_ = 0;
+    int32_t mtp_n_ctx_ = 2048;
+    int32_t mtp_pos_ = 0;
     bool mtp_device_rows_ = false;
     bool sash_rebuild_needed_ = false;
     std::vector<uint8_t> system_checkpoint_;
+    std::vector<uint8_t> boundary_checkpoint_;
+    int32_t boundary_pos_end_ = 0;
+    std::deque<std::unique_ptr<CachedEpisode>> episodes_;
+    bool episodes_evicted_since_compact_ = false;
+
+    // Post-response async SASH compaction worker (runs between frames while client plays 200ms actions).
+    std::mutex compact_mu_;
+    std::condition_variable compact_cv_;
+    std::thread compact_thread_;
+    bool compact_stop_ = false;
+    bool compact_pending_ = false;
+    bool compact_force_full_ = false;
+    std::string compact_prompt_;
 
     int32_t n_ctx_ = 16384;
     int32_t n_batch_ = 1024;

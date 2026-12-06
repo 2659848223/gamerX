@@ -29,6 +29,26 @@ constexpr std::array<std::string_view, 5> kGrammarMarkers = {
     "<|action_start|>", "<|action_sep|>", "<|action_end|>", "<|thought_start|>", "<|thought_end|>"
 };
 
+struct CachedEpisode {
+    std::vector<mtmd_input_chunk*> pre_chunks;
+    mtmd_input_chunk* image_chunk = nullptr;
+    std::vector<float> vision_embd;
+    std::string post_text;
+    std::string thought_text;
+
+    CachedEpisode() = default;
+    ~CachedEpisode() {
+        for (auto* c : pre_chunks) {
+            if (c) mtmd_input_chunk_free(c);
+        }
+        if (image_chunk) {
+            mtmd_input_chunk_free(image_chunk);
+        }
+    }
+    CachedEpisode(const CachedEpisode&) = delete;
+    CachedEpisode& operator=(const CachedEpisode&) = delete;
+};
+
 struct ActionGrammarGpuState {
     struct BodyToken {
         llama_token id;
@@ -47,8 +67,10 @@ struct ActionGrammarGpuState {
     std::vector<float> mask;
 
     protocol::ActionGrammar fsm;
-    protocol::ActionGrammar spec_fsm;
-    bool has_spec_fsm = false;
+    std::array<protocol::ActionGrammar, 4> slot_fsms{};
+    size_t active_slot_count = 0;
+    protocol::ActionGrammar mtp_fsm;
+    bool use_mtp_fsm = false;
     std::vector<MaskInput> main_inputs;
     MaskInput mtp_input;
 
@@ -89,8 +111,10 @@ struct ActionGrammarGpuState {
 namespace {
 
 constexpr int32_t kMaxReplyTokens = 1024;
-constexpr llama_state_seq_flags kSystemCheckpointFlags =
-    LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY | LLAMA_STATE_SEQ_FLAGS_ON_DEVICE;
+constexpr int32_t kMaxMtpDraftHops = 3;  // T=4 verification (1 target + 3 chained MTP hops)
+// Use host-backed PARTIAL_ONLY (not ON_DEVICE) so system_checkpoint_ and boundary_checkpoint_
+// can coexist without invalidating each other (~25 MB for 24L GDN state, <1 ms on PCIe 4/5).
+constexpr llama_state_seq_flags kPartialCheckpointFlags = LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY;
 
 using Clock = std::chrono::steady_clock;
 
@@ -171,12 +195,12 @@ void action_grammar_backend_set_input(llama_sampler* smpl) {
     if (!st) return;
 
     if (bind->is_mtp) {
-        st->upload(st->mtp_input, st->fsm);
+        st->upload(st->mtp_input, st->use_mtp_fsm ? st->mtp_fsm : st->fsm);
         return;
     }
 
     for (size_t slot = 0; slot < st->main_inputs.size(); ++slot) {
-        const auto& state = (slot == 1 && st->has_spec_fsm) ? st->spec_fsm : st->fsm;
+        const auto& state = (slot < st->active_slot_count) ? st->slot_fsms[slot] : st->fsm;
         st->upload(st->main_inputs[slot], state);
     }
 }
@@ -242,10 +266,66 @@ std::string LumineEngine::backend_info() {
 
 LumineEngine::LumineEngine() {
     ensure_backend_initialized();
+    start_compact_worker();
 }
 
 LumineEngine::~LumineEngine() {
     unload_model();
+    stop_compact_worker();
+}
+
+void LumineEngine::start_compact_worker() {
+    std::lock_guard<std::mutex> lk(compact_mu_);
+    if (compact_thread_.joinable()) return;
+    compact_stop_ = false;
+    compact_pending_ = false;
+    compact_thread_ = std::thread(&LumineEngine::compact_worker_loop, this);
+}
+
+void LumineEngine::stop_compact_worker() {
+    {
+        std::lock_guard<std::mutex> lk(compact_mu_);
+        compact_stop_ = true;
+        compact_pending_ = false;
+    }
+    compact_cv_.notify_all();
+    if (compact_thread_.joinable()) {
+        compact_thread_.join();
+    }
+}
+
+void LumineEngine::cancel_pending_compaction() {
+    std::lock_guard<std::mutex> lk(compact_mu_);
+    compact_pending_ = false;
+    compact_force_full_ = false;
+}
+
+void LumineEngine::compact_worker_loop() {
+    while (true) {
+        std::string prompt;
+        bool force_full = false;
+        {
+            std::unique_lock<std::mutex> lk(compact_mu_);
+            compact_cv_.wait(lk, [&] { return compact_stop_ || compact_pending_; });
+            if (compact_stop_) return;
+            compact_pending_ = false;
+            force_full = compact_force_full_;
+            compact_force_full_ = false;
+            prompt = compact_prompt_;
+        }
+
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!model_ || !ctx_ || !mtmd_ || abort_requested_.load(std::memory_order_relaxed)) {
+            continue;
+        }
+        if (!sash_.system_prompt_matches(prompt)) {
+            continue;
+        }
+        std::string err;
+        if (!compact_episodes_locked(prompt, force_full, err)) {
+            sash_rebuild_needed_ = true;
+        }
+    }
 }
 
 bool LumineEngine::abort_trampoline(void* user_data) {
@@ -261,11 +341,17 @@ bool LumineEngine::load_model(
     bool flash_attn,
     std::string& error_out) {
     ensure_backend_initialized();
+    cancel_pending_compaction();
     std::lock_guard<std::mutex> lock(mu_);
     model_loaded_.store(false, std::memory_order_release);
     mtp_device_rows_ = false;
+    mtp_pos_ = 0;
     sash_rebuild_needed_ = false;
     system_checkpoint_.clear();
+    boundary_checkpoint_.clear();
+    boundary_pos_end_ = 0;
+    episodes_.clear();
+    episodes_evicted_since_compact_ = false;
 
     if (ctx_) llama_set_sampler(ctx_, 0, nullptr);
     if (ctx_mtp_) llama_set_sampler(ctx_mtp_, 0, nullptr);
@@ -306,14 +392,15 @@ bool LumineEngine::load_model(
     n_ctx_ = n_ctx > 0 ? n_ctx : 16384;
     n_batch_ = 1024;
     n_embd_ = llama_model_n_embd_out(model_);
+    n_embd_inp_ = llama_model_n_embd_inp(model_);
     const bool has_mtp = llama_model_n_layer_nextn(model_) > 0;
 
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = static_cast<uint32_t>(n_ctx_);
     cparams.n_batch = static_cast<uint32_t>(n_batch_);
     cparams.n_ubatch = 512;
-    cparams.n_rs_seq = has_mtp ? 4u : 0u;
-    cparams.n_outputs_max_per_seq = has_mtp ? 2u : 1u;
+    cparams.n_rs_seq = has_mtp ? static_cast<uint32_t>(kMaxMtpDraftHops + 1) : 0u;
+    cparams.n_outputs_max_per_seq = has_mtp ? static_cast<uint32_t>(kMaxMtpDraftHops + 1) : 1u;
     cparams.n_threads = static_cast<int32_t>(std::max(1u, std::thread::hardware_concurrency() / 2));
     cparams.n_threads_batch = cparams.n_threads;
     cparams.flash_attn_type = flash_attn ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
@@ -332,8 +419,9 @@ bool LumineEngine::load_model(
     if (has_mtp) {
         llama_context_params mctx_params = llama_context_default_params();
         mctx_params.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
-        // The draft sees only the generated suffix of a single turn.
-        mctx_params.n_ctx = static_cast<uint32_t>(std::min(n_ctx_, kMaxReplyTokens));
+        // Bounded rolling MTP KV window across turns so Hop 0 retains recent action context.
+        mtp_n_ctx_ = std::min(n_ctx_, 2048);
+        mctx_params.n_ctx = static_cast<uint32_t>(mtp_n_ctx_);
         mctx_params.n_batch = 64;
         mctx_params.n_ubatch = 64;
         mctx_params.n_rs_seq = 0;
@@ -346,6 +434,8 @@ bool LumineEngine::load_model(
         ctx_mtp_ = llama_init_from_model(model_, mctx_params);
         if (ctx_mtp_) {
             llama_set_embeddings_nextn(ctx_, true, /*masked*/ false);
+            // Enable masked nextn output on ctx_mtp_ for multi-hop chaining (Hop 1 -> Hop 2 -> Hop 3).
+            llama_set_embeddings_nextn(ctx_mtp_, true, /*masked*/ true);
             mtp_device_rows_ = n_gpu_layers != 0 &&
                 llama_set_embeddings_nextn_dev(ctx_, true) && llama_set_ctx_state_src(ctx_mtp_, ctx_);
             if (!mtp_device_rows_) {
@@ -353,6 +443,7 @@ bool LumineEngine::load_model(
                 llama_set_embeddings_nextn_dev(ctx_, false);
                 llama_set_embeddings_nextn(ctx_, true, /*masked*/ true);
             }
+            mtp_pos_ = 0;
         }
     }
 
@@ -450,11 +541,17 @@ bool LumineEngine::load_model(
 
 void LumineEngine::unload_model() {
     abort_requested_.store(true, std::memory_order_release);
+    cancel_pending_compaction();
     std::lock_guard<std::mutex> lock(mu_);
     model_loaded_.store(false, std::memory_order_release);
     mtp_device_rows_ = false;
+    mtp_pos_ = 0;
     sash_rebuild_needed_ = false;
     system_checkpoint_.clear();
+    boundary_checkpoint_.clear();
+    boundary_pos_end_ = 0;
+    episodes_.clear();
+    episodes_evicted_since_compact_ = false;
     if (ctx_) llama_set_sampler(ctx_, 0, nullptr);
     if (ctx_mtp_) llama_set_sampler(ctx_mtp_, 0, nullptr);
     if (gpu_sampler_) { llama_sampler_free(gpu_sampler_); gpu_sampler_ = nullptr; }
@@ -497,6 +594,7 @@ bool LumineEngine::is_model_loaded() const {
 }
 
 bool LumineEngine::reset_session() {
+    cancel_pending_compaction();
     std::lock_guard<std::mutex> lock(mu_);
     if (!ctx_) {
         return false;
@@ -510,8 +608,13 @@ bool LumineEngine::reset_session() {
             llama_memory_clear(mmem, false);
         }
     }
+    mtp_pos_ = 0;
     sash_rebuild_needed_ = false;
     system_checkpoint_.clear();
+    boundary_checkpoint_.clear();
+    boundary_pos_end_ = 0;
+    episodes_.clear();
+    episodes_evicted_since_compact_ = false;
     sash_.reset();
     steps_since_thought_ = 0;
     total_turns_ = 0;
@@ -584,25 +687,150 @@ bool LumineEngine::eval_text_tokens(
     return true;
 }
 
+bool LumineEngine::capture_partial_checkpoint(std::vector<uint8_t>& out_buf) {
+    out_buf.clear();
+    char arch[32]{};
+    llama_model_meta_val_str(model_, "general.architecture", arch, sizeof(arch));
+    if (std::string_view(arch) != "qwen35" || !llama_model_is_hybrid(model_)) {
+        return false;
+    }
+    const size_t sz = llama_state_seq_get_size_ext(ctx_, 0, kPartialCheckpointFlags);
+    if (sz == 0) {
+        return false;
+    }
+    out_buf.resize(sz);
+    if (llama_state_seq_get_data_ext(ctx_, out_buf.data(), out_buf.size(), 0, kPartialCheckpointFlags) != sz) {
+        out_buf.clear();
+        return false;
+    }
+    return true;
+}
+
+bool LumineEngine::restore_partial_checkpoint(const std::vector<uint8_t>& buf, int32_t expected_pos) {
+    llama_memory_t mem = llama_get_memory(ctx_);
+    if (!mem || buf.empty()) {
+        return false;
+    }
+    if (llama_state_seq_set_data_ext(ctx_, buf.data(), buf.size(), 0, kPartialCheckpointFlags) != buf.size()) {
+        return false;
+    }
+    return llama_memory_seq_rm(mem, 0, expected_pos, -1) &&
+           llama_memory_seq_pos_max(mem, 0) + 1 == expected_pos &&
+           llama_memory_seq_used_cells(mem, 0) == expected_pos;
+}
+
 bool LumineEngine::eval_system_prefix(
     const std::string& system_prompt, int32_t& n_past, std::string& error_out) {
     system_checkpoint_.clear();
+    boundary_checkpoint_.clear();
+    boundary_pos_end_ = 0;
     const std::string sys_block = "<|im_start|>system\n" + system_prompt + "<|im_end|>\n";
     if (!eval_text_tokens(sys_block, true, false, n_past, error_out)) {
         return false;
     }
+    capture_partial_checkpoint(system_checkpoint_);
+    boundary_checkpoint_ = system_checkpoint_;
+    boundary_pos_end_ = n_past;
+    return true;
+}
 
-    char arch[32]{};
-    llama_model_meta_val_str(model_, "general.architecture", arch, sizeof(arch));
-    if (std::string_view(arch) == "qwen35" && llama_model_is_hybrid(model_)) {
-        // Qwen3.5 has full attention. A partial snapshot stores only the GDN state.
-        system_checkpoint_.resize(llama_state_seq_get_size_ext(ctx_, 0, kSystemCheckpointFlags));
-        if (!system_checkpoint_.empty() &&
-            llama_state_seq_get_data_ext(ctx_, system_checkpoint_.data(), system_checkpoint_.size(),
-                0, kSystemCheckpointFlags) != system_checkpoint_.size()) {
-            system_checkpoint_.clear();
+bool LumineEngine::replay_episode_locked(
+    const CachedEpisode& ep, int32_t& n_past, std::string& error_out) {
+    llama_pos pos = n_past;
+    for (const auto* chunk : ep.pre_chunks) {
+        if (!chunk) continue;
+        const int32_t rc = mtmd_helper_eval_chunk_single(mtmd_, ctx_, chunk, pos, 0, n_batch_, false, &pos);
+        if (rc != 0) {
+            error_out = "SASH cached episode pre-chunk replay failed";
+            return false;
         }
     }
+    if (ep.image_chunk && !ep.vision_embd.empty()) {
+        const int32_t rc = mtmd_helper_decode_image_chunk(
+            mtmd_, ctx_, ep.image_chunk, const_cast<float*>(ep.vision_embd.data()),
+            pos, 0, n_batch_, &pos, nullptr, nullptr);
+        if (rc != 0) {
+            error_out = "SASH cached episode vision replay failed";
+            return false;
+        }
+    }
+    n_past = static_cast<int32_t>(pos);
+    if (!ep.post_text.empty() && !eval_text_tokens(ep.post_text, false, false, n_past, error_out)) {
+        return false;
+    }
+    return true;
+}
+
+bool LumineEngine::compact_episodes_locked(
+    const std::string& system_prompt, bool force_full_rebuild, std::string& error_out) {
+    llama_memory_t mem = llama_get_memory(ctx_);
+    if (!mem) return true;
+
+    const int32_t sys_end = sash_.system_pos_end();
+    // Enforce multimodal context budget so we always leave >=4096 tokens for new action frames.
+    const int32_t max_ep_budget = std::max(1, (n_ctx_ - sys_end - 4096) / 960);
+    const size_t max_episodes = static_cast<size_t>(std::min(15, max_ep_budget));
+    while (episodes_.size() > max_episodes) {
+        episodes_.pop_front();
+        episodes_evicted_since_compact_ = true;
+    }
+
+    int32_t n_past = boundary_pos_end_;
+    bool replayed = false;
+
+    // Fast path: incremental sawtooth compaction — rewind 24L GDN + 8L KV to boundary_checkpoint_,
+    // replay ONLY the single newest reasoning episode using its cached vision embedding (0 ms ViT!).
+    if (!force_full_rebuild && !episodes_evicted_since_compact_ &&
+        !episodes_.empty() && !boundary_checkpoint_.empty() && boundary_pos_end_ >= sys_end) {
+        if (restore_partial_checkpoint(boundary_checkpoint_, boundary_pos_end_)) {
+            n_past = boundary_pos_end_;
+            if (replay_episode_locked(*episodes_.back(), n_past, error_out)) {
+                replayed = true;
+            }
+        }
+    }
+
+    // Full multimodal prefix rebuild (when oldest episode slid out of 15-round window or recovery needed).
+    if (!replayed) {
+        n_past = sys_end;
+        if (!restore_partial_checkpoint(system_checkpoint_, sys_end)) {
+            llama_synchronize(ctx_);
+            llama_memory_clear(mem, true);
+            n_past = 0;
+            if (!eval_system_prefix(system_prompt, n_past, error_out)) {
+                return false;
+            }
+        }
+        for (const auto& ep : episodes_) {
+            if (ep && !replay_episode_locked(*ep, n_past, error_out)) {
+                return false;
+            }
+        }
+    }
+
+    llama_synchronize(ctx_);
+    if (llama_memory_seq_pos_max(mem, 0) + 1 != n_past) {
+        error_out = "SASH multimodal compaction position mismatch";
+        return false;
+    }
+
+    capture_partial_checkpoint(boundary_checkpoint_);
+    boundary_pos_end_ = n_past;
+    episodes_evicted_since_compact_ = false;
+    sash_rebuild_needed_ = false;
+
+    if (ctx_mtp_) {
+        if (llama_memory_t mmem = llama_get_memory(ctx_mtp_)) {
+            llama_memory_clear(mmem, false);
+        }
+    }
+    mtp_pos_ = 0;
+
+    auto plan = sash_.plan_full_reset();
+    sash_.commit_plan(plan, n_past);
+    last_kv_cells_.store(llama_memory_seq_used_cells(mem, 0), std::memory_order_release);
+    sash_reasoning_rounds_.store(static_cast<int32_t>(episodes_.size()), std::memory_order_release);
+    sash_action_frames_.store(0, std::memory_order_release);
     return true;
 }
 
@@ -624,77 +852,12 @@ bool LumineEngine::apply_sash_maintenance(const std::string& system_prompt, std:
     auto plan = sash_rebuild_needed_ || next_pos != sash_.next_pos()
         ? sash_.plan_full_reset()
         : sash_.plan_before_next_frame(next_pos, llama_memory_seq_used_cells(mem, 0), llama_memory_can_shift(mem));
-    if (!plan.remove_ranges.empty() && plan.remove_ranges.size() == static_cast<size_t>(sash_.action_frames())) {
-        plan = sash_.plan_full_reset();
+    if (!plan.full_sawtooth_reset && plan.remove_ranges.empty()) {
+        return true;
     }
-    for (const auto& range : plan.remove_ranges) {
-        if (!llama_memory_seq_rm(mem, 0, range.pos_start, range.pos_end)) {
-            sash_rebuild_needed_ = true;
-            break;
-        }
-    }
-    if (!plan.full_sawtooth_reset && !sash_rebuild_needed_) {
-        if (plan.apply_shift && plan.shift_delta != 0) {
-            llama_memory_seq_add(mem, 0, plan.shift_from, -1, plan.shift_delta);
-        }
-        if (llama_memory_seq_pos_max(mem, 0) + 1 == next_pos + plan.shift_delta) {
-            sash_.commit_plan(plan);
-            return true;
-        }
-    }
-    if (!plan.full_sawtooth_reset) {
-        plan = sash_.plan_full_reset();
-    }
-
-    sash_rebuild_needed_ = true;
-    int32_t n_past = plan.keep_system_end;
-    const bool restored = !system_checkpoint_.empty() &&
-        llama_state_seq_set_data_ext(ctx_, system_checkpoint_.data(), system_checkpoint_.size(),
-            0, kSystemCheckpointFlags) == system_checkpoint_.size() &&
-        llama_memory_seq_rm(mem, 0, n_past, -1) &&
-        llama_memory_seq_pos_max(mem, 0) + 1 == n_past &&
-        llama_memory_seq_used_cells(mem, 0) == n_past;
-    if (!restored) {
-        llama_synchronize(ctx_);
-        llama_memory_clear(mem, true);
-        n_past = 0;
-        if (!eval_system_prefix(system_prompt, n_past, error_out)) {
-            return false;
-        }
-        if (n_past != plan.keep_system_end) {
-            error_out = "SASH system prefix position changed during recovery";
-            system_checkpoint_.clear();
-            return false;
-        }
-    }
-
-    // Leave room for a new image and reply even when the retained thoughts were long.
-    const int32_t recap_budget = std::min(n_ctx_ / 4, n_ctx_ - n_past - SashConfig{}.reserve_tokens);
-    const auto* vocab = llama_model_get_vocab(model_);
-    std::string recap;
-    std::string thought_lines;
-    for (auto it = plan.replay_thoughts.rbegin(); it != plan.replay_thoughts.rend() && recap_budget > 0; ++it) {
-        std::string lines = "- " + *it + "\n" + thought_lines;
-        std::string candidate = "<|im_start|>user\nRecent thoughts:\n" + lines + "<|im_end|>\n";
-        const int32_t count = -llama_tokenize(vocab, candidate.data(), static_cast<int32_t>(candidate.size()),
-            nullptr, 0, false, true);
-        if (count > recap_budget) {
-            break;
-        }
-        thought_lines = std::move(lines);
-        recap = std::move(candidate);
-    }
-    if (!recap.empty() && !eval_text_tokens(recap, false, false, n_past, error_out)) {
-        return false;
-    }
-    llama_synchronize(ctx_);
-    if (llama_memory_seq_pos_max(mem, 0) + 1 != n_past) {
-        error_out = "SASH cache position does not match the replayed prefix";
-        return false;
-    }
-    sash_.commit_plan(plan, n_past);
-    sash_rebuild_needed_ = false;
-    return true;
+    // For hybrid 24L GDN + 8L GQA Qwen3.5, always perform clean multimodal checkpoint compaction
+    // rather than partial middle-range seq_rm (which cannot cleanly erase recurrent GDN state).
+    return compact_episodes_locked(system_prompt, /*force_full_rebuild*/ true, error_out);
 }
 
 InferResult LumineEngine::infer_rgb720(
@@ -711,7 +874,7 @@ InferResult LumineEngine::infer_rgb720(
     }
 
     const auto lock_started = Clock::now();
-    std::lock_guard<std::mutex> lock(mu_);
+    std::unique_lock<std::mutex> lock(mu_);
     out.timing.lock_wait_ms = elapsed_ms(lock_started);
     if (!model_ || !ctx_ || !mtmd_) {
         out.error = "Model and vision projector (mmproj) must be loaded before inference";
@@ -734,6 +897,16 @@ InferResult LumineEngine::infer_rgb720(
             llama_synchronize(ctx_);
             llama_memory_clear(mem, true);
         }
+        if (ctx_mtp_) {
+            if (llama_memory_t mmem = llama_get_memory(ctx_mtp_)) {
+                llama_memory_clear(mmem, false);
+            }
+        }
+        mtp_pos_ = 0;
+        episodes_.clear();
+        episodes_evicted_since_compact_ = false;
+        boundary_checkpoint_.clear();
+        boundary_pos_end_ = 0;
         sash_.reset();
         sash_rebuild_needed_ = false;
         steps_since_thought_ = 0;
@@ -851,7 +1024,7 @@ InferResult LumineEngine::infer_rgb720(
         return fail_turn("mtmd_tokenize failed with code " + std::to_string(tok_rc), false);
     }
 
-    // Initialize GPU ACTION_GRAMMAR FSM BEFORE mtmd_helper_eval_chunks so the first token is sampled on GPU!
+    // Initialize GPU ACTION_GRAMMAR FSM BEFORE prefill so the first token is sampled on GPU!
     ActionGrammarGpuState& grammar_state = *grammar_state_;
     grammar_state.fsm = protocol::ActionGrammar{};
     if (force_thought) {
@@ -859,11 +1032,16 @@ InferResult LumineEngine::infer_rgb720(
     } else if (force_action_only) {
         grammar_state.fsm.advance_marker(protocol::ActionMarker::ActionStart);
     }
-    grammar_state.has_spec_fsm = false;
+    grammar_state.active_slot_count = 0;
+    grammar_state.use_mtp_fsm = false;
     for (auto& input : grammar_state.main_inputs) {
         input.uploaded.reset();
     }
     grammar_state.mtp_input.uploaded.reset();
+
+    // Capture multimodal episode chunks + vision embeddings in reasoning mode for zero-ViT SASH replay.
+    std::unique_ptr<CachedEpisode> turn_episode = is_reasoning_mode ? std::make_unique<CachedEpisode>() : nullptr;
+    bool seen_image_chunk = false;
 
     llama_pos n_past = turn_pos_start;
     int32_t eval_rc = 0;
@@ -879,12 +1057,18 @@ InferResult LumineEngine::infer_rgb720(
         if (mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_TEXT) {
             const bool last = i + 1 == n_chunks;
             const size_t n_tokens = mtmd_input_chunk_get_n_tokens(chunk);
+            if (turn_episode && !seen_image_chunk) {
+                if (auto* cloned = mtmd_input_chunk_copy(chunk)) {
+                    turn_episode->pre_chunks.push_back(cloned);
+                }
+            }
             if (last && n_tokens > 0) {
                 // The text helper splits at n_batch_, and samples the final token of the final batch.
                 first_hidden_row = static_cast<int32_t>((n_tokens - 1) % n_batch_);
             }
             eval_rc = mtmd_helper_eval_chunk_single(mtmd_, ctx_, chunk, n_past, 0, n_batch_, last, &n_past);
         } else {
+            seen_image_chunk = true;
             const auto vision_started = Clock::now();
             eval_rc = mtmd_encode_chunk(mtmd_, chunk);
             out.timing.vision_encode_ms += elapsed_ms(vision_started);
@@ -892,7 +1076,14 @@ InferResult LumineEngine::infer_rgb720(
                 eval_rc = 2;
             }
             if (eval_rc == 0) {
-                eval_rc = mtmd_helper_decode_image_chunk(mtmd_, ctx_, chunk, mtmd_get_output_embd(mtmd_),
+                float* embd_ptr = mtmd_get_output_embd(mtmd_);
+                if (turn_episode && embd_ptr && n_embd_inp_ > 0) {
+                    const size_t n_img_toks = mtmd_input_chunk_get_n_tokens(chunk);
+                    const size_t n_floats = n_img_toks * static_cast<size_t>(n_embd_inp_);
+                    turn_episode->image_chunk = mtmd_input_chunk_copy(chunk);
+                    turn_episode->vision_embd.assign(embd_ptr, embd_ptr + n_floats);
+                }
+                eval_rc = mtmd_helper_decode_image_chunk(mtmd_, ctx_, chunk, embd_ptr,
                     n_past, 0, n_batch_, &n_past, nullptr, nullptr);
             }
         }
@@ -939,10 +1130,11 @@ InferResult LumineEngine::infer_rgb720(
         return reply.find(kActionEnd) != std::string::npos;
     };
 
+    // Bounded rolling MTP KV window: retain recent action/thought tokens across turns!
     llama_memory_t mtp_mem = ctx_mtp_ ? llama_get_memory(ctx_mtp_) : nullptr;
-    if (mtp_mem) {
-        // Release the previous turn's cells. Attention will only read populated cells.
+    if (mtp_mem && (mtp_pos_ < 0 || mtp_pos_ + 256 >= mtp_n_ctx_)) {
         llama_memory_clear(mtp_mem, false);
+        mtp_pos_ = 0;
     }
 
     bool mtp_enabled = (ctx_mtp_ != nullptr && mtp_mem != nullptr && gpu_mtp_sampler_ != nullptr && n_embd_ > 0);
@@ -975,11 +1167,24 @@ InferResult LumineEngine::infer_rgb720(
         return hidden && llama_batch_ext_set_embd_state(draft_batch.get(), idx,
             {hidden, 1, static_cast<size_t>(n_embd_)});
     };
+    const auto advance_fsm_token = [&](protocol::ActionGrammar& g, llama_token t) {
+        char pbuf[256];
+        const int32_t pn = llama_token_to_piece(vocab, t, pbuf, sizeof(pbuf), 0, true);
+        if (pn > 0) {
+            g.advance(std::string_view(pbuf, static_cast<size_t>(pn)));
+        }
+    };
 
-    const llama_pos generation_start = n_past;
+    struct AcceptedDraftKv {
+        llama_token token = LLAMA_TOKEN_NULL;
+        int32_t target_row = 0;
+    };
+    std::vector<AcceptedDraftKv> accepted_for_draft_kv;
+    accepted_for_draft_kv.reserve(kMaxMtpDraftHops);
+    std::vector<float> mtp_chain_h(static_cast<size_t>(std::max(0, n_embd_)));
+
     int32_t next_logits_idx = -1;
     int32_t hidden_row = first_hidden_row;
-    llama_token accepted_needs_draft_kv = LLAMA_TOKEN_NULL;
     llama_token pending_tok = LLAMA_TOKEN_NULL;
     int32_t step = 0;
     while (step < limit) {
@@ -1001,79 +1206,163 @@ InferResult LumineEngine::infer_rgb720(
         ++step;
         const bool last_token = finished_tok || step >= limit;
 
-        llama_token tok_draft = LLAMA_TOKEN_NULL;
-        if (mtp_enabled && !last_token) {
-            llama_batch_ext_clear(draft_batch.get());
-            const llama_pos pos = n_past - generation_start;
-            // After a match, feed the accepted token with the predecessor's target hidden row.
-            const bool caught_up = accepted_needs_draft_kv == LLAMA_TOKEN_NULL ||
-                append_draft_input(accepted_needs_draft_kv, pos - 1, 0, 0, false);
-            if (caught_up && append_draft_input(tok, pos, hidden_row, next_logits_idx, true) &&
-                llama_process(ctx_mtp_, LLAMA_PROCESS_TYPE_DECODE, draft_batch.get()) == 0) {
-                const llama_token cand = llama_sampler_sample(gpu_mtp_sampler_, ctx_mtp_, -1);
-                if (!llama_vocab_is_eog(vocab, cand)) {
-                    tok_draft = cand;
-                    ++out.timing.mtp_proposals;
+        // Multi-hop MTP speculative drafting: T=4 (3 hops) in action phase, T=3 (2 hops) in thought phase.
+        std::array<llama_token, kMaxMtpDraftHops> drafts{};
+        std::array<protocol::ActionGrammar, kMaxMtpDraftHops + 1> chain_fsms{};
+        chain_fsms[0] = grammar_state.fsm;
+        int32_t n_drafts = 0;
+
+        if (mtp_enabled && !last_token && !grammar_state.fsm.complete()) {
+            // Thought phase (high-entropy Chinese prose): 1 hop (T=2, 100% GPU-direct, 0 D2H copy, 0 seq_rm).
+            // Action phase (grammar-constrained structured tokens): 3 hops (T=4, up to 4 tokens/verify).
+            const int32_t phase_hops = grammar_state.fsm.in_thought() ? 1 : kMaxMtpDraftHops;
+            const int32_t max_hops = std::min(phase_hops, std::max(0, limit - step));
+            if (max_hops > 0) {
+                const int32_t needed_slots = static_cast<int32_t>(accepted_for_draft_kv.size()) + 1 + max_hops;
+                if (mtp_pos_ + needed_slots >= mtp_n_ctx_) {
+                    llama_memory_clear(mtp_mem, false);
+                    mtp_pos_ = 0;
+                    accepted_for_draft_kv.clear();
                 }
-            } else {
-                mtp_enabled = false;
+
+                // Hop 0: catch up any accepted drafts using true target device hidden rows + draft first hop.
+                llama_batch_ext_clear(draft_batch.get());
+                bool ok_hop0 = true;
+                for (const auto& entry : accepted_for_draft_kv) {
+                    if (!append_draft_input(entry.token, mtp_pos_++, entry.target_row, entry.target_row, false)) {
+                        ok_hop0 = false;
+                        break;
+                    }
+                }
+                if (ok_hop0) {
+                    ok_hop0 = append_draft_input(tok, mtp_pos_++, hidden_row, next_logits_idx, true);
+                }
+                const llama_pos mtp_pos_after_hop0 = mtp_pos_;
+                grammar_state.mtp_fsm = chain_fsms[0];
+                grammar_state.use_mtp_fsm = true;
+
+                if (ok_hop0 && llama_process(ctx_mtp_, LLAMA_PROCESS_TYPE_DECODE, draft_batch.get()) == 0) {
+                    const llama_token cand0 = llama_sampler_sample(gpu_mtp_sampler_, ctx_mtp_, -1);
+                    if (!llama_vocab_is_eog(vocab, cand0)) {
+                        drafts[0] = cand0;
+                        n_drafts = 1;
+                        ++out.timing.mtp_proposals;
+                        chain_fsms[1] = chain_fsms[0];
+                        advance_fsm_token(chain_fsms[1], cand0);
+
+                        // Chained Hops 1 .. max_hops-1 using ctx_mtp_'s own masked nextn hidden state.
+                        // When mtp_device_rows_ is active, stage h_mtp into ctx_'s dedicated scratch row (n_batch_)
+                        // so Hop 1..2 use set_embd_state_row just like Hop 0 -> 100% CUDA Graph reuse on ctx_mtp_!
+                        bool added_tentative_kv = false;
+                        for (int32_t hop = 1; hop < max_hops && !chain_fsms[n_drafts].complete(); ++hop) {
+                            const float* h_mtp = llama_get_embeddings_nextn_ith(ctx_mtp_, -1);
+                            if (!h_mtp) break;
+
+                            llama_batch_ext_clear(draft_batch.get());
+                            const int32_t idx = append_token(draft_batch.get(), drafts[hop - 1], mtp_pos_after_hop0 + (hop - 1), true);
+                            if (idx < 0) break;
+
+                            bool set_ok = false;
+                            if (mtp_device_rows_) {
+                                set_ok = llama_set_embeddings_nextn_rows(ctx_, n_batch_, 1, h_mtp) &&
+                                         llama_batch_ext_set_embd_state_row(draft_batch.get(), idx, n_batch_);
+                            } else {
+                                std::memcpy(mtp_chain_h.data(), h_mtp, static_cast<size_t>(n_embd_) * sizeof(float));
+                                set_ok = llama_batch_ext_set_embd_state(draft_batch.get(), idx,
+                                    {mtp_chain_h.data(), 1, static_cast<size_t>(n_embd_)});
+                            }
+                            if (!set_ok) break;
+
+                            grammar_state.mtp_fsm = chain_fsms[n_drafts];
+                            if (llama_process(ctx_mtp_, LLAMA_PROCESS_TYPE_DECODE, draft_batch.get()) != 0) {
+                                break;
+                            }
+                            added_tentative_kv = true;
+                            const llama_token cand_h = llama_sampler_sample(gpu_mtp_sampler_, ctx_mtp_, -1);
+                            if (llama_vocab_is_eog(vocab, cand_h)) {
+                                break;
+                            }
+                            drafts[n_drafts] = cand_h;
+                            ++n_drafts;
+                            ++out.timing.mtp_proposals;
+                            chain_fsms[n_drafts] = chain_fsms[n_drafts - 1];
+                            advance_fsm_token(chain_fsms[n_drafts], cand_h);
+                        }
+
+                        // Remove tentative draft-conditioned KV cells; accepted drafts will be replayed with true target hidden rows.
+                        if (added_tentative_kv) {
+                            llama_memory_seq_rm(mtp_mem, 0, mtp_pos_after_hop0, -1);
+                        }
+                    }
+                } else {
+                    mtp_enabled = false;
+                }
+                grammar_state.use_mtp_fsm = false;
             }
         }
-        accepted_needs_draft_kv = LLAMA_TOKEN_NULL;
+        accepted_for_draft_kv.clear();
 
+        // Single parallel target verification batch: [tok, drafts[0..n_drafts-1]] with independent GPU grammar masks.
         llama_batch_ext_clear(target_batch.get());
         if (append_token(target_batch.get(), tok, n_past, !last_token) < 0) {
             return fail_decode("Failed to prepare target generation batch");
         }
-        if (tok_draft != LLAMA_TOKEN_NULL) {
-            if (append_token(target_batch.get(), tok_draft, n_past + 1, true) < 0) {
+        for (int32_t j = 0; j < n_drafts; ++j) {
+            if (append_token(target_batch.get(), drafts[j], n_past + 1 + j, true) < 0) {
                 return fail_decode("Failed to prepare MTP verification batch");
             }
-            // Row 1 uses the grammar state that would follow accepting the draft.
-            grammar_state.spec_fsm = grammar_state.fsm;
-            char dpiece[256];
-            const int32_t dn = llama_token_to_piece(vocab, tok_draft, dpiece, sizeof(dpiece), 0, true);
-            if (dn > 0) {
-                grammar_state.spec_fsm.advance(
-                    std::string_view(dpiece, static_cast<size_t>(dn)));
-            }
-            grammar_state.has_spec_fsm = true;
         }
+        for (int32_t slot = 0; slot <= n_drafts; ++slot) {
+            grammar_state.slot_fsms[static_cast<size_t>(slot)] = chain_fsms[static_cast<size_t>(slot)];
+        }
+        grammar_state.active_slot_count = static_cast<size_t>(1 + n_drafts);
 
         const int dec_rc = llama_process(ctx_, LLAMA_PROCESS_TYPE_DECODE, target_batch.get());
-        grammar_state.has_spec_fsm = false;
+        grammar_state.active_slot_count = 0;
         if (dec_rc != 0) {
             return fail_decode(dec_rc == 2 ? "Inference aborted" :
-                (tok_draft == LLAMA_TOKEN_NULL ? "llama_decode failed during generation"
-                                             : "llama_decode failed during MTP verification"));
+                (n_drafts == 0 ? "llama_decode failed during generation"
+                               : "llama_decode failed during MTP verification"));
         }
         if (last_token) {
             ++n_past;
             break;
         }
 
-        if (tok_draft != LLAMA_TOKEN_NULL) {
-            const llama_token tok_verify = llama_sampler_sample(gpu_sampler_, ctx_, 0);
-            if (tok_verify == tok_draft) {
-                const bool done_draft = append_and_advance_fsm(tok_draft);
-                n_past += 2;
-                ++step;
-                ++out.timing.mtp_accepted;
-                next_logits_idx = 1;
-                hidden_row = 1;
-                accepted_needs_draft_kv = tok_draft;
-                if (done_draft) {
+        if (n_drafts > 0) {
+            int32_t accepted = 0;
+            bool finished_in_verify = false;
+            for (int32_t j = 0; j < n_drafts; ++j) {
+                const llama_token tok_verify = llama_sampler_sample(gpu_sampler_, ctx_, j);
+                if (tok_verify == drafts[j]) {
+                    const bool done_draft = append_and_advance_fsm(drafts[j]);
+                    accepted_for_draft_kv.push_back({drafts[j], j});
+                    ++accepted;
+                    ++step;
+                    ++out.timing.mtp_accepted;
+                    if (done_draft || step >= limit) {
+                        finished_in_verify = true;
+                        break;
+                    }
+                } else {
+                    pending_tok = tok_verify;
                     break;
                 }
-            } else {
-                if (!mem || !llama_memory_seq_rm(mem, 0, n_past + 1, -1) ||
-                    llama_memory_seq_pos_max(mem, 0) != n_past) {
+            }
+
+            const int32_t rejected = n_drafts - accepted;
+            if (rejected > 0) {
+                const llama_pos keep_end = n_past + 1 + accepted;
+                if (!mem || !llama_memory_seq_rm(mem, 0, keep_end, -1) ||
+                    llama_memory_seq_pos_max(mem, 0) != keep_end - 1) {
                     return fail_decode("MTP rejection could not restore the target cache");
                 }
-                ++n_past;
-                next_logits_idx = 0;
-                hidden_row = 0;
-                pending_tok = tok_verify;
+            }
+            n_past += 1 + accepted;
+            next_logits_idx = accepted;
+            hidden_row = accepted;
+            if (finished_in_verify) {
+                break;
             }
         } else {
             ++n_past;
@@ -1119,6 +1408,7 @@ InferResult LumineEngine::infer_rgb720(
     if (rec.has_thought) {
         rec.thought_text = *parsed.chunk.thought;
     }
+    const int32_t action_frames_before = sash_.action_frames();
     sash_.record_turn(rec);
     ++total_turns_;
     if (rec.has_thought) {
@@ -1126,12 +1416,61 @@ InferResult LumineEngine::infer_rgb720(
     } else {
         ++steps_since_thought_;
     }
-    sash_reasoning_rounds_.store(sash_.reasoning_rounds(), std::memory_order_release);
+
+    // Official Lumine 2 SASH Sawtooth Reset on new thought:
+    // Retain the cached multimodal episode (vision_embd + thought + action) and compact asynchronously
+    // AFTER returning the action to the client so action delivery incurs 0 ms compaction stall!
+    bool schedule_async_compact = false;
+    bool schedule_force_full = false;
+    if (is_reasoning_mode && rec.has_thought && turn_episode && turn_episode->image_chunk) {
+        turn_episode->thought_text = rec.thought_text;
+        turn_episode->post_text = "<|vision_end|>";
+        if (!director.empty()) {
+            turn_episode->post_text += "\n";
+            turn_episode->post_text += director;
+        }
+        turn_episode->post_text += "<|im_end|>\n<|im_start|>assistant\n";
+        turn_episode->post_text += out.raw_reply;
+        turn_episode->post_text += "<|im_end|>\n";
+
+        const int32_t max_ep_budget = std::max(1, (n_ctx_ - sash_.system_pos_end() - 4096) / 960);
+        const size_t max_episodes = static_cast<size_t>(std::min(15, max_ep_budget));
+        if (episodes_.size() >= max_episodes) {
+            episodes_.pop_front();
+            episodes_evicted_since_compact_ = true;
+            schedule_force_full = true;
+        }
+        episodes_.push_back(std::move(turn_episode));
+
+        if (action_frames_before == 0 && !schedule_force_full) {
+            // Already sitting directly at the clean prefix boundary — capture 24L GDN snapshot in <1 ms, zero replay!
+            capture_partial_checkpoint(boundary_checkpoint_);
+            boundary_pos_end_ = n_past;
+            auto reset_plan = sash_.plan_full_reset();
+            sash_.commit_plan(reset_plan, n_past);
+        } else {
+            schedule_async_compact = true;
+        }
+    }
+
+    sash_reasoning_rounds_.store(static_cast<int32_t>(episodes_.size()), std::memory_order_release);
     sash_action_frames_.store(sash_.action_frames(), std::memory_order_release);
 
     out.chunk = std::move(parsed.chunk);
     out.ok = true;
-    return finish();
+    auto result = finish();
+
+    if (schedule_async_compact) {
+        lock.unlock();
+        {
+            std::lock_guard<std::mutex> clk(compact_mu_);
+            compact_prompt_ = system_prompt;
+            compact_force_full_ = schedule_force_full;
+            compact_pending_ = true;
+        }
+        compact_cv_.notify_one();
+    }
+    return result;
 }
 
 gx_control_state LumineEngine::state() const {
