@@ -567,11 +567,11 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="Temperature" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
                                     <Slider x:Name="TemperatureSlider" Grid.Column="1" Minimum="0" Maximum="1.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                            Value="0.7" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
-                                    <TextBlock x:Name="TemperatureValueText" Grid.Column="2" Text="0.70" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                            Value="1.0" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
+                                    <TextBlock x:Name="TemperatureValueText" Grid.Column="2" Text="1.00" VerticalAlignment="Center" HorizontalAlignment="Right"
                                                FontFamily="{StaticResource MonoFont}" FontSize="12"/>
                                     <TextBlock Grid.Column="4" Text="Top-P" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
-                                    <Slider x:Name="TopPSlider" Grid.Column="5" Minimum="0.1" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                    <Slider x:Name="TopPSlider" Grid.Column="5" Minimum="0.1" Maximum="1.0" TickFrequency="0.01" IsSnapToTickEnabled="True"
                                             Value="0.95" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
                                     <TextBlock x:Name="TopPValueText" Grid.Column="6" Text="0.95" VerticalAlignment="Center" HorizontalAlignment="Right"
                                                FontFamily="{StaticResource MonoFont}" FontSize="12"/>
@@ -870,11 +870,11 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="Temperature" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
                                     <Slider x:Name="ServerTemperatureSlider" Grid.Column="1" Minimum="0" Maximum="1.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                            Value="0.7" VerticalAlignment="Center" ValueChanged="OnServerInferenceSliderChanged"/>
-                                    <TextBlock x:Name="ServerTemperatureValueText" Grid.Column="2" Text="0.70" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                            Value="1.0" VerticalAlignment="Center" ValueChanged="OnServerInferenceSliderChanged"/>
+                                    <TextBlock x:Name="ServerTemperatureValueText" Grid.Column="2" Text="1.00" VerticalAlignment="Center" HorizontalAlignment="Right"
                                                FontFamily="{StaticResource MonoFont}" FontSize="12"/>
                                     <TextBlock Grid.Column="4" Text="Top-P" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
-                                    <Slider x:Name="ServerTopPSlider" Grid.Column="5" Minimum="0.1" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                    <Slider x:Name="ServerTopPSlider" Grid.Column="5" Minimum="0.1" Maximum="1.0" TickFrequency="0.01" IsSnapToTickEnabled="True"
                                             Value="0.95" VerticalAlignment="Center" ValueChanged="OnServerInferenceSliderChanged"/>
                                     <TextBlock x:Name="ServerTopPValueText" Grid.Column="6" Text="0.95" VerticalAlignment="Center" HorizontalAlignment="Right"
                                                FontFamily="{StaticResource MonoFont}" FontSize="12"/>

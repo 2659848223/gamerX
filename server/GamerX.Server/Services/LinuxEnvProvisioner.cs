@@ -181,7 +181,7 @@ public sealed class LinuxEnvProvisioner
                 SetStep($"4/4 正在加载 {Path.GetFileName(modelPath)} 到显存 (KV={_storage.Config.KvCacheType}, ubatch={_storage.Config.NUbatch}, GPU层={_storage.Config.NGpuLayers})...");
                 if (!_native.LoadModel(
                     soPath, modelPath, mmprojPath,
-                    nGpuLayers: _storage.Config.NGpuLayers, nCtx: 32768, flashAttn: true,
+                    nGpuLayers: _storage.Config.NGpuLayers, nCtx: 65536, flashAttn: true,
                     out string loadErr,
                     kvCacheType: _storage.Config.KvCacheType,
                     nUbatch: _storage.Config.NUbatch,

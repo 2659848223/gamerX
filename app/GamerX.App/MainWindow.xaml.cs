@@ -1138,7 +1138,7 @@ public partial class MainWindow : Window
                         model.FullPath,
                         model.PairedMmprojPath,
                         nGpuLayers: _modelLib.Core.GpuLayers,
-                        nCtx: 16384,
+                        nCtx: 32768,
                         flashAttn: true,
                         out var err,
                         kvCacheType: _modelLib.Core.KvCacheType,
@@ -1709,7 +1709,7 @@ public partial class MainWindow : Window
         SelectComboByTag(ServerNUbatchCombo, srvUb, 1);
         string srvGpuTag = (server != null && server.GpuLayers == 0) ? "0" : "99";
         SelectComboByTag(ServerGpuModeCombo, srvGpuTag, 0);
-        float srvTemp = server != null ? Math.Clamp(server.Temperature, 0f, 1.5f) : 0.7f;
+        float srvTemp = server != null ? Math.Clamp(server.Temperature, 0f, 1.5f) : 1.0f;
         float srvTopP = server != null && server.TopP > 0f ? Math.Clamp(server.TopP, 0.1f, 1.0f) : 0.95f;
         ServerTemperatureSlider.Value = srvTemp;
         ServerTopPSlider.Value = srvTopP;

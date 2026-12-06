@@ -158,7 +158,7 @@ GX_SRV_API int32_t gx_srv_load_model(
     size_t err_cap) {
     return gx_srv_load_model_ex(
         h, model_path, mmproj_path, n_gpu_layers, n_ctx, flash_attn,
-        "f16", 1024, 0.7f, 0.95f, err_buf, err_cap);
+        "f16", 1024, 1.0f, 0.95f, err_buf, err_cap);
 }
 
 GX_SRV_API int32_t gx_srv_set_sampling(

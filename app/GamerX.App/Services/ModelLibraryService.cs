@@ -72,7 +72,7 @@ public sealed class ServerProfile
     public string KvCacheType { get; set; } = "f16";
     public int NUbatch { get; set; } = 1024;
     public int GpuLayers { get; set; } = 99;
-    public float Temperature { get; set; } = 0.7f;
+    public float Temperature { get; set; } = 1.0f;
     public float TopP { get; set; } = 0.95f;
 
     // Cached remote status populated after connecting

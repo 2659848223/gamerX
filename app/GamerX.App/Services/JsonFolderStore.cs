@@ -30,7 +30,7 @@ public sealed class CoreConfig
     public int GpuLayers { get; set; } = 99;
 
     [JsonPropertyName("temperature")]
-    public float Temperature { get; set; } = 0.7f;
+    public float Temperature { get; set; } = 1.0f;
 
     [JsonPropertyName("top_p")]
     public float TopP { get; set; } = 0.95f;

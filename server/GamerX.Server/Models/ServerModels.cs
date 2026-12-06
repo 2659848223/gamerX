@@ -18,7 +18,7 @@ public sealed class ServerConfig
     public string KvCacheType { get; set; } = "f16";
     public int NUbatch { get; set; } = 1024;
     public int NGpuLayers { get; set; } = 99;
-    public float Temperature { get; set; } = 0.7f;
+    public float Temperature { get; set; } = 1.0f;
     public float TopP { get; set; } = 0.95f;
 }
 
@@ -45,7 +45,7 @@ public sealed class ServerInfoResponse
     public string KvCacheType { get; set; } = "f16";
     public int NUbatch { get; set; } = 1024;
     public int NGpuLayers { get; set; } = 99;
-    public float Temperature { get; set; } = 0.7f;
+    public float Temperature { get; set; } = 1.0f;
     public float TopP { get; set; } = 0.95f;
 }
 

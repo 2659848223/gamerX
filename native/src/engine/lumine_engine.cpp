@@ -706,10 +706,11 @@ void LumineEngine::rebuild_samplers_locked() {
     if (temperature_ <= 0.001f) {
         llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_greedy());
     } else {
+        // Match official Lumine 2 order: ActionGrammar mask -> logits / temperature -> top_p -> categorical sample.
+        llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_temp(temperature_));
         if (top_p_ < 0.999f) {
             llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_top_p(top_p_, 1));
         }
-        llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_temp(temperature_));
         llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_dist(rng_seed_++));
     }
     llama_sampler_chain_add(gpu_sampler_, make_gpu_sample_token_only_sampler());
