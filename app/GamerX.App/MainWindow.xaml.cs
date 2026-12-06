@@ -231,10 +231,26 @@ public partial class MainWindow : Window
 
         string kv = string.IsNullOrWhiteSpace(core.KvCacheType) ? "f16" : core.KvCacheType.Trim().ToLowerInvariant();
         SelectComboByTag(KvCacheTypeCombo, kv, 0);
+        LocalNCtxBox.Text = Math.Clamp(core.NCtx > 0 ? core.NCtx : 32768, 4096, 262144).ToString();
         string ub = (core.NUbatch > 0 ? core.NUbatch : 1024).ToString();
         SelectComboByTag(NUbatchCombo, ub, 1);
         string gpuTag = core.GpuLayers == 0 ? "0" : "99";
         SelectComboByTag(LocalGpuModeCombo, gpuTag, 0);
+    }
+
+    private static int ParseContextLength(string? raw, int fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        string s = raw.Trim();
+        if (s.EndsWith("k", StringComparison.OrdinalIgnoreCase))
+        {
+            string numPart = s[..^1].Trim();
+            if (double.TryParse(numPart, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double kv) && kv > 0)
+                return Math.Clamp((int)Math.Round(kv * 1024), 4096, 262144);
+        }
+        if (int.TryParse(s, out int val) && val > 0)
+            return Math.Clamp(val, 4096, 262144);
+        return fallback;
     }
 
     private static void SelectComboByTag(ComboBox combo, string tag, int fallbackIndex)
@@ -272,17 +288,21 @@ public partial class MainWindow : Window
         float temp = (float)Math.Round(TemperatureSlider.Value, 2);
         float topP = (float)Math.Round(TopPSlider.Value, 2);
         string kv = (KvCacheTypeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "f16";
+        int nCtx = ParseContextLength(LocalNCtxBox.Text, _modelLib.Core.NCtx > 0 ? _modelLib.Core.NCtx : 32768);
+        LocalNCtxBox.Text = nCtx.ToString();
         int ubatch = int.TryParse((NUbatchCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int u) ? u : 1024;
         int gpuLayers = int.TryParse((LocalGpuModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int gl) ? gl : 99;
 
         bool engineReloadNeeded =
             !string.Equals(_modelLib.Core.KvCacheType, kv, StringComparison.OrdinalIgnoreCase) ||
+            _modelLib.Core.NCtx != nCtx ||
             _modelLib.Core.NUbatch != ubatch ||
             _modelLib.Core.GpuLayers != gpuLayers;
 
         _modelLib.Core.Temperature = temp;
         _modelLib.Core.TopP = topP;
         _modelLib.Core.KvCacheType = kv;
+        _modelLib.Core.NCtx = nCtx;
         _modelLib.Core.NUbatch = ubatch;
         _modelLib.Core.GpuLayers = gpuLayers;
         _modelLib.SaveCore();
@@ -299,7 +319,7 @@ public partial class MainWindow : Window
         }
 
         string devLabel = gpuLayers == 0 ? "CPU" : "GPU";
-        InferenceConfigStatusText.Text = $"已保存本机核心：设备={devLabel} · KV={kv.ToUpperInvariant()} · uBatch={ubatch} · Temp={temp:0.00} · Top-P={topP:0.00}"
+        InferenceConfigStatusText.Text = $"已保存本机核心：设备={devLabel} · Ctx={nCtx} · KV={kv.ToUpperInvariant()} · uBatch={ubatch} · Temp={temp:0.00} · Top-P={topP:0.00}"
             + (engineReloadNeeded ? "（下次启动时按新参数重新加载）" : "（已热更新）");
         UpdateLocalComponentsUi();
         RenderServersCards();
@@ -1145,7 +1165,7 @@ public partial class MainWindow : Window
                         model.FullPath,
                         model.PairedMmprojPath,
                         nGpuLayers: _modelLib.Core.GpuLayers,
-                        nCtx: 32768,
+                        nCtx: Math.Clamp(_modelLib.Core.NCtx > 0 ? _modelLib.Core.NCtx : 32768, 4096, 262144),
                         flashAttn: true,
                         out var err,
                         kvCacheType: _modelLib.Core.KvCacheType,
@@ -1698,6 +1718,7 @@ public partial class MainWindow : Window
         // Per-server inference parameters & GPU settings
         string srvKv = string.IsNullOrWhiteSpace(server?.KvCacheType) ? "f16" : server!.KvCacheType.Trim().ToLowerInvariant();
         SelectComboByTag(ServerKvCacheTypeCombo, srvKv, 0);
+        ServerNCtxBox.Text = Math.Clamp(server != null && server.NCtx > 0 ? server.NCtx : 65536, 4096, 262144).ToString();
         string srvUb = (server != null && server.NUbatch > 0 ? server.NUbatch : 1024).ToString();
         SelectComboByTag(ServerNUbatchCombo, srvUb, 1);
         string srvGpuTag = (server != null && server.GpuLayers == 0) ? "0" : "99";
@@ -1762,7 +1783,7 @@ public partial class MainWindow : Window
                 string modelShort = string.IsNullOrWhiteSpace(info.ModelFile)
                     ? "已就绪"
                     : Path.GetFileNameWithoutExtension(info.ModelFile);
-                ServerCompCoreText.Text = $"{modelShort} · KV {(string.IsNullOrWhiteSpace(info.KvCacheType) ? "F16" : info.KvCacheType.ToUpperInvariant())} · uBatch {(info.NUbatch > 0 ? info.NUbatch : 1024)}";
+                ServerCompCoreText.Text = $"{modelShort} · Ctx {(info.NCtx > 0 ? info.NCtx : 65536)} · KV {(string.IsNullOrWhiteSpace(info.KvCacheType) ? "F16" : info.KvCacheType.ToUpperInvariant())} · uBatch {(info.NUbatch > 0 ? info.NUbatch : 1024)}";
             }
             else if (!string.IsNullOrWhiteSpace(info.BootstrapStatus) &&
                      info.BootstrapStatus.StartsWith("error", StringComparison.OrdinalIgnoreCase))
@@ -2143,6 +2164,8 @@ public partial class MainWindow : Window
         srv.ModelFile = GetSelectedServerModelFile()?.Trim() ?? string.Empty;
         srv.ProjectorFile = GetSelectedServerProjectorFile()?.Trim() ?? string.Empty;
         srv.KvCacheType = (ServerKvCacheTypeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "f16";
+        srv.NCtx = ParseContextLength(ServerNCtxBox.Text, srv.NCtx > 0 ? srv.NCtx : 65536);
+        ServerNCtxBox.Text = srv.NCtx.ToString();
         srv.NUbatch = int.TryParse((ServerNUbatchCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ub) && ub > 0 ? ub : 1024;
         srv.GpuLayers = int.TryParse((ServerGpuModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int gl) ? gl : 99;
         srv.Temperature = (float)Math.Round(ServerTemperatureSlider.Value, 2);

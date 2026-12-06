@@ -73,6 +73,8 @@ public sealed class ServerStorageService
             cfg.AutoBootstrap = false;
         string? envKv = Environment.GetEnvironmentVariable("GAMERX_KV_CACHE");
         if (!string.IsNullOrWhiteSpace(envKv)) cfg.KvCacheType = NormalizeKvType(envKv);
+        if (int.TryParse(Environment.GetEnvironmentVariable("GAMERX_N_CTX"), out int envCtx) && envCtx >= 4096)
+            cfg.NCtx = Math.Clamp(envCtx, 4096, 262144);
         if (int.TryParse(Environment.GetEnvironmentVariable("GAMERX_N_UBATCH"), out int envUbatch) && envUbatch >= 256)
             cfg.NUbatch = Math.Clamp(envUbatch, 256, 4096);
         if (int.TryParse(Environment.GetEnvironmentVariable("GAMERX_GPU_LAYERS"), out int envGpuLayers))
@@ -82,6 +84,7 @@ public sealed class ServerStorageService
         if (float.TryParse(Environment.GetEnvironmentVariable("GAMERX_TOP_P"), System.Globalization.CultureInfo.InvariantCulture, out float envTopP))
             cfg.TopP = Math.Clamp(envTopP, 0.05f, 1f);
         cfg.KvCacheType = NormalizeKvType(cfg.KvCacheType);
+        cfg.NCtx = Math.Clamp(cfg.NCtx > 0 ? cfg.NCtx : 65536, 4096, 262144);
         cfg.NUbatch = Math.Clamp(cfg.NUbatch > 0 ? cfg.NUbatch : 1024, 256, 4096);
         cfg.NGpuLayers = Math.Clamp(cfg.NGpuLayers, 0, 999);
         cfg.Temperature = Math.Clamp(cfg.Temperature, 0f, 2f);
@@ -136,7 +139,7 @@ public sealed class ServerStorageService
         };
     }
 
-    public bool UpdateInferenceConfig(string? kvCacheType, int? nUbatch, float? temperature, float? topP, int? nGpuLayers = null)
+    public bool UpdateInferenceConfig(string? kvCacheType, int? nUbatch, float? temperature, float? topP, int? nGpuLayers = null, int? nCtx = null)
     {
         bool needsReload = false;
         if (!string.IsNullOrWhiteSpace(kvCacheType))
@@ -145,6 +148,15 @@ public sealed class ServerStorageService
             if (!string.Equals(Config.KvCacheType, norm, StringComparison.OrdinalIgnoreCase))
             {
                 Config.KvCacheType = norm;
+                needsReload = true;
+            }
+        }
+        if (nCtx.HasValue)
+        {
+            int clamped = Math.Clamp(nCtx.Value, 4096, 262144);
+            if (Config.NCtx != clamped)
+            {
+                Config.NCtx = clamped;
                 needsReload = true;
             }
         }

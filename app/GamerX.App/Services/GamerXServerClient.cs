@@ -30,6 +30,7 @@ public sealed class RemoteServerInfo
     public bool SupportsHosted { get; set; }
     public bool SupportsSplit { get; set; }
     public string KvCacheType { get; set; } = "f16";
+    public int NCtx { get; set; } = 65536;
     public int NUbatch { get; set; } = 1024;
     public int NGpuLayers { get; set; } = 99;
     public float Temperature { get; set; } = 1.0f;
@@ -132,11 +133,13 @@ public sealed class GamerXServerClient
         float topP,
         bool reloadIfNeeded = true,
         CancellationToken ct = default,
-        int? nGpuLayers = null)
+        int? nGpuLayers = null,
+        int? nCtx = null)
     {
         string body = JsonSerializer.Serialize(new
         {
             kvCacheType,
+            nCtx,
             nUbatch,
             nGpuLayers,
             temperature,

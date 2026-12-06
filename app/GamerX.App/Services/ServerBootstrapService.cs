@@ -267,6 +267,7 @@ public sealed class ServerBootstrapService : IDisposable
         }
 
         string desiredKv = string.IsNullOrWhiteSpace(profile.KvCacheType) ? "f16" : profile.KvCacheType.Trim().ToLowerInvariant();
+        int desiredCtx = Math.Clamp(profile.NCtx > 0 ? profile.NCtx : 65536, 4096, 262144);
         int desiredUbatch = profile.NUbatch > 0 ? profile.NUbatch : 1024;
         int desiredGpuLayers = Math.Clamp(profile.GpuLayers, 0, 999);
         float desiredTemp = Math.Clamp(profile.Temperature, 0f, 2f);
@@ -274,6 +275,7 @@ public sealed class ServerBootstrapService : IDisposable
 
         bool inferDiffers =
             !string.Equals(desiredKv, info.KvCacheType, StringComparison.OrdinalIgnoreCase) ||
+            (info.NCtx > 0 && desiredCtx != info.NCtx) ||
             desiredUbatch != info.NUbatch ||
             desiredGpuLayers != info.NGpuLayers ||
             Math.Abs(desiredTemp - info.Temperature) > 0.005f ||
@@ -282,10 +284,10 @@ public sealed class ServerBootstrapService : IDisposable
         {
             try
             {
-                onProgress?.Invoke($"正在同步服务端推理参数 (KV={desiredKv}, uBatch={desiredUbatch}, Temp={desiredTemp:0.00})...");
+                onProgress?.Invoke($"正在同步服务端推理参数 (Ctx={desiredCtx}, KV={desiredKv}, uBatch={desiredUbatch}, Temp={desiredTemp:0.00})...");
                 await client.UpdateInferenceConfigAsync(
                     desiredKv, desiredUbatch, desiredTemp, desiredTopP,
-                    reloadIfNeeded: !differs, ct: ct, nGpuLayers: desiredGpuLayers);
+                    reloadIfNeeded: !differs, ct: ct, nGpuLayers: desiredGpuLayers, nCtx: desiredCtx);
             }
             catch { /* older server without /api/config/inference */ }
         }

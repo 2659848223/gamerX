@@ -23,6 +23,9 @@ public sealed class CoreConfig
     [JsonPropertyName("kv_cache_type")]
     public string KvCacheType { get; set; } = "f16";
 
+    [JsonPropertyName("n_ctx")]
+    public int NCtx { get; set; } = 32768;
+
     [JsonPropertyName("n_ubatch")]
     public int NUbatch { get; set; } = 1024;
 

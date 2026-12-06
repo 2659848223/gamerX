@@ -16,6 +16,7 @@ public sealed class ServerConfig
     public string DefaultProjectorFile { get; set; } = "mmproj-Lumine2.gguf";
     public bool AutoBootstrap { get; set; } = true;
     public string KvCacheType { get; set; } = "f16";
+    public int NCtx { get; set; } = 65536;
     public int NUbatch { get; set; } = 1024;
     public int NGpuLayers { get; set; } = 99;
     public float Temperature { get; set; } = 1.0f;
@@ -43,6 +44,7 @@ public sealed class ServerInfoResponse
     public bool SupportsHosted { get; set; } = true;
     public bool SupportsSplit { get; set; } = true;
     public string KvCacheType { get; set; } = "f16";
+    public int NCtx { get; set; } = 65536;
     public int NUbatch { get; set; } = 1024;
     public int NGpuLayers { get; set; } = 99;
     public float Temperature { get; set; } = 1.0f;
@@ -52,6 +54,7 @@ public sealed class ServerInfoResponse
 public sealed class UpdateInferenceConfigPayload
 {
     public string? KvCacheType { get; set; }
+    public int? NCtx { get; set; }
     public int? NUbatch { get; set; }
     public int? NGpuLayers { get; set; }
     public float? Temperature { get; set; }

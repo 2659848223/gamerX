@@ -70,6 +70,7 @@ public sealed class ServerProfile
     public string ModelFile { get; set; } = "Lumine2.Q4_K_S.gguf";
     public string ProjectorFile { get; set; } = "mmproj-Lumine2.gguf";
     public string KvCacheType { get; set; } = "f16";
+    public int NCtx { get; set; } = 65536;
     public int NUbatch { get; set; } = 1024;
     public int GpuLayers { get; set; } = 99;
     public float Temperature { get; set; } = 1.0f;
