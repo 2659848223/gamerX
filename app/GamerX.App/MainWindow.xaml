@@ -233,43 +233,54 @@
                                 <Border DockPanel.Dock="Right" Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="3">
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton x:Name="ModeLocal" Content="本地" GroupName="GameMode" Style="{StaticResource SegmentStyle}" IsChecked="True" Checked="OnGameModeChanged"/>
-                                        <RadioButton x:Name="ModeHosted" Content="托管" GroupName="GameMode" Style="{StaticResource SegmentStyle}" Checked="OnGameModeChanged"/>
                                         <RadioButton x:Name="ModeSplit" Content="分离" GroupName="GameMode" Style="{StaticResource SegmentStyle}" Checked="OnGameModeChanged"/>
+                                        <RadioButton x:Name="ModeHosted" Content="托管" GroupName="GameMode" Style="{StaticResource SegmentStyle}" Checked="OnGameModeChanged"/>
                                     </StackPanel>
                                 </Border>
                             </DockPanel>
 
-                            <TextBlock Text="游戏名称" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
-                            <TextBox x:Name="GameNameBox" Margin="0,0,0,14"/>
+                            <Border x:Name="HostedComingSoonCard" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}"
+                                    BorderThickness="1" CornerRadius="10" Padding="28,36" Margin="0,4,0,18">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="敬请期待" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="远端虚拟化托管模式正在完善中，当前请使用「本地」或「分离」模式。" FontSize="12.5"
+                                               Foreground="{StaticResource TextSecondary}" Margin="0,8,0,0" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
 
-                            <StackPanel Margin="0,0,0,14">
-                                <TextBlock Text="默认任务提示词（在「任务提示词」中编写按键介绍、攻略与目标）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
-                                <ComboBox x:Name="GameTaskCombo" Height="34" Padding="10,6" FontSize="12.5"
-                                          Background="#FFFFFF" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource BorderStrong}"/>
-                            </StackPanel>
+                            <StackPanel x:Name="GameConfigFields">
+                                <TextBlock Text="游戏名称" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                                <TextBox x:Name="GameNameBox" Margin="0,0,0,14"/>
 
-                            <StackPanel x:Name="LocalGameFields">
-                                <TextBlock Text="游戏路径 (.exe)" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
-                                <DockPanel Margin="0,0,0,16">
-                                    <Button Content="浏览..." DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="OnBrowseGameExeClick"/>
-                                    <TextBox x:Name="GameExeBox"/>
-                                </DockPanel>
-                            </StackPanel>
+                                <StackPanel Margin="0,0,0,14">
+                                    <TextBlock Text="默认任务提示词（在「任务提示词」中编写按键介绍、攻略与目标）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="GameTaskCombo" Height="34" Padding="10,6" FontSize="12.5"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource BorderStrong}"/>
+                                </StackPanel>
 
-                            <StackPanel x:Name="RemoteGameFields" Visibility="Collapsed" Margin="0,0,0,16">
-                                <TextBlock Text="选择服务器（在「设置 → 核心」中管理）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
-                                <ComboBox x:Name="GameServerCombo" Height="34" Padding="10,6" FontSize="12.5" Margin="0,0,0,14"
-                                          Background="#FFFFFF" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource BorderStrong}"/>
-
-                                <StackPanel x:Name="RemoteInstallerFields">
-                                    <TextBlock Text="游戏安装包（可选，保存时流式上传至服务端该游戏目录）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
-                                    <DockPanel Margin="0,0,0,8">
-                                        <Button Content="选择安装包..." DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="OnBrowseGameInstallerClick"/>
-                                        <TextBox x:Name="GameInstallerBox" ToolTip="可选：.exe / .msi / .zip / .tar.gz 等安装包，上传后可在「查看」页直接 GUI 安装"/>
+                                <StackPanel x:Name="LocalGameFields">
+                                    <TextBlock Text="游戏路径 (.exe)" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                                    <DockPanel Margin="0,0,0,16">
+                                        <Button Content="浏览..." DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="OnBrowseGameExeClick"/>
+                                        <TextBox x:Name="GameExeBox"/>
                                     </DockPanel>
-                                    <StackPanel x:Name="GameUploadProgressPanel" Visibility="Collapsed" Margin="0,4,0,0">
-                                        <ProgressBar x:Name="GameUploadProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" Margin="0,0,0,4"/>
-                                        <TextBlock x:Name="GameUploadStatusText" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}"/>
+                                </StackPanel>
+
+                                <StackPanel x:Name="RemoteGameFields" Visibility="Collapsed" Margin="0,0,0,16">
+                                    <TextBlock Text="选择服务器（在「设置 → 核心」中管理）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="GameServerCombo" Height="34" Padding="10,6" FontSize="12.5" Margin="0,0,0,14"
+                                              Background="#FFFFFF" Foreground="{StaticResource TextPrimary}" BorderBrush="{StaticResource BorderStrong}"/>
+
+                                    <StackPanel x:Name="RemoteInstallerFields">
+                                        <TextBlock Text="游戏安装包（可选，保存时流式上传至服务端该游戏目录）" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <Button Content="选择安装包..." DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="OnBrowseGameInstallerClick"/>
+                                            <TextBox x:Name="GameInstallerBox" ToolTip="可选：.exe / .msi / .zip / .tar.gz 等安装包，上传后可在「查看」页直接 GUI 安装"/>
+                                        </DockPanel>
+                                        <StackPanel x:Name="GameUploadProgressPanel" Visibility="Collapsed" Margin="0,4,0,0">
+                                            <ProgressBar x:Name="GameUploadProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" Margin="0,0,0,4"/>
+                                            <TextBlock x:Name="GameUploadStatusText" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}"/>
+                                        </StackPanel>
                                     </StackPanel>
                                 </StackPanel>
                             </StackPanel>

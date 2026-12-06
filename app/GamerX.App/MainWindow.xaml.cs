@@ -182,13 +182,20 @@ public partial class MainWindow : Window
     {
         if (LocalGameFields == null) return;
         bool isLocal = ModeLocal.IsChecked == true;
-        bool isHosted = ModeHosted.IsChecked == true;
         bool isSplit = ModeSplit.IsChecked == true;
+        bool isHosted = ModeHosted.IsChecked == true;
+
+        if (HostedComingSoonCard != null)
+            HostedComingSoonCard.Visibility = isHosted ? Visibility.Visible : Visibility.Collapsed;
+        if (GameConfigFields != null)
+            GameConfigFields.Visibility = isHosted ? Visibility.Collapsed : Visibility.Visible;
+        if (SaveGameButton != null)
+            SaveGameButton.IsEnabled = !isHosted;
 
         LocalGameFields.Visibility = (isLocal || isSplit) ? Visibility.Visible : Visibility.Collapsed;
-        RemoteGameFields.Visibility = (isHosted || isSplit) ? Visibility.Visible : Visibility.Collapsed;
+        RemoteGameFields.Visibility = isSplit ? Visibility.Visible : Visibility.Collapsed;
         if (RemoteInstallerFields != null)
-            RemoteInstallerFields.Visibility = isHosted ? Visibility.Visible : Visibility.Collapsed;
+            RemoteInstallerFields.Visibility = Visibility.Collapsed;
     }
 
     private void InitAllLibraries()
