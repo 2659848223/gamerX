@@ -19,6 +19,18 @@ public sealed class CoreConfig
 
     [JsonPropertyName("active_projector_file")]
     public string? ActiveProjectorFile { get; set; }
+
+    [JsonPropertyName("kv_cache_type")]
+    public string KvCacheType { get; set; } = "f16";
+
+    [JsonPropertyName("n_ubatch")]
+    public int NUbatch { get; set; } = 1024;
+
+    [JsonPropertyName("temperature")]
+    public float Temperature { get; set; } = 0.0f;
+
+    [JsonPropertyName("top_p")]
+    public float TopP { get; set; } = 0.95f;
 }
 
 /// <summary>

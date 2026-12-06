@@ -15,6 +15,10 @@ public sealed class ServerConfig
     public string DefaultModelFile { get; set; } = "Lumine2.Q4_K_S.gguf";
     public string DefaultProjectorFile { get; set; } = "mmproj-Lumine2.gguf";
     public bool AutoBootstrap { get; set; } = true;
+    public string KvCacheType { get; set; } = "f16";
+    public int NUbatch { get; set; } = 1024;
+    public float Temperature { get; set; } = 0.0f;
+    public float TopP { get; set; } = 0.95f;
 }
 
 public sealed class ServerInfoResponse
@@ -37,6 +41,19 @@ public sealed class ServerInfoResponse
     public int GameCount { get; set; }
     public bool SupportsHosted { get; set; } = true;
     public bool SupportsSplit { get; set; } = true;
+    public string KvCacheType { get; set; } = "f16";
+    public int NUbatch { get; set; } = 1024;
+    public float Temperature { get; set; } = 0.0f;
+    public float TopP { get; set; } = 0.95f;
+}
+
+public sealed class UpdateInferenceConfigPayload
+{
+    public string? KvCacheType { get; set; }
+    public int? NUbatch { get; set; }
+    public float? Temperature { get; set; }
+    public float? TopP { get; set; }
+    public bool ReloadIfNeeded { get; set; } = true;
 }
 
 public sealed class UpdateModelConfigPayload

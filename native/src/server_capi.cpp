@@ -110,17 +110,21 @@ GX_SRV_API int32_t gx_srv_backend_info(char* buf, size_t cap) {
     return 0;
 }
 
-GX_SRV_API int32_t gx_srv_load_model(
+GX_SRV_API int32_t gx_srv_load_model_ex(
     gx_srv_engine* h,
     const char* model_path,
     const char* mmproj_path,
     int32_t n_gpu_layers,
     int32_t n_ctx,
     int32_t flash_attn,
+    const char* kv_cache_type,
+    int32_t n_ubatch,
+    float temperature,
+    float top_p,
     char* err_buf,
     size_t err_cap) {
     if (!h || !model_path || !mmproj_path) {
-        copy_str(err_buf, err_cap, "Invalid arguments to gx_srv_load_model");
+        copy_str(err_buf, err_cap, "Invalid arguments to gx_srv_load_model_ex");
         return -1;
     }
     std::string err;
@@ -130,13 +134,39 @@ GX_SRV_API int32_t gx_srv_load_model(
         n_gpu_layers,
         n_ctx,
         flash_attn != 0,
-        err);
+        err,
+        kv_cache_type ? std::string(kv_cache_type) : std::string("f16"),
+        n_ubatch,
+        temperature,
+        top_p);
     if (!ok) {
         copy_str(err_buf, err_cap, err);
         return -1;
     }
     copy_str(err_buf, err_cap, "");
     return 0;
+}
+
+GX_SRV_API int32_t gx_srv_load_model(
+    gx_srv_engine* h,
+    const char* model_path,
+    const char* mmproj_path,
+    int32_t n_gpu_layers,
+    int32_t n_ctx,
+    int32_t flash_attn,
+    char* err_buf,
+    size_t err_cap) {
+    return gx_srv_load_model_ex(
+        h, model_path, mmproj_path, n_gpu_layers, n_ctx, flash_attn,
+        "f16", 1024, 0.0f, 0.95f, err_buf, err_cap);
+}
+
+GX_SRV_API int32_t gx_srv_set_sampling(
+    gx_srv_engine* h,
+    float temperature,
+    float top_p) {
+    if (!h) return -1;
+    return h->engine.set_sampling_params(temperature, top_p) ? 0 : -1;
 }
 
 GX_SRV_API void gx_srv_unload_model(gx_srv_engine* h) {

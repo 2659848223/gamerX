@@ -207,6 +207,7 @@ public partial class MainWindow : Window
         _store = new JsonFolderStore(installDataDir);
         _modelLib = new ModelLibraryService(installModelDir, _store);
         RepoUrlBox.Text = _modelLib.Core.RepoUrl;
+        LoadInferenceSettingsToUi();
 
         _games = _store.LoadGames();
         _tasks = _store.LoadTasks();
@@ -218,6 +219,104 @@ public partial class MainWindow : Window
         RenderKeymapsCards();
         RenderServersCards();
         RebuildUnifiedModels();
+    }
+
+    private void LoadInferenceSettingsToUi()
+    {
+        var core = _modelLib.Core;
+        TemperatureSlider.Value = Math.Clamp(core.Temperature, 0f, 1.5f);
+        TopPSlider.Value = Math.Clamp(core.TopP > 0f ? core.TopP : 0.95f, 0.1f, 1.0f);
+        TemperatureValueText.Text = TemperatureSlider.Value.ToString("0.00");
+        TopPValueText.Text = TopPSlider.Value.ToString("0.00");
+
+        string kv = string.IsNullOrWhiteSpace(core.KvCacheType) ? "f16" : core.KvCacheType.Trim().ToLowerInvariant();
+        SelectComboByTag(KvCacheTypeCombo, kv, 0);
+        string ub = (core.NUbatch > 0 ? core.NUbatch : 1024).ToString();
+        SelectComboByTag(NUbatchCombo, ub, 1);
+    }
+
+    private static void SelectComboByTag(ComboBox combo, string tag, int fallbackIndex)
+    {
+        for (int i = 0; i < combo.Items.Count; i++)
+        {
+            if (combo.Items[i] is ComboBoxItem item &&
+                string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedIndex = i;
+                return;
+            }
+        }
+        if (combo.Items.Count > fallbackIndex) combo.SelectedIndex = fallbackIndex;
+    }
+
+    private void OnInferenceSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TemperatureValueText != null && TemperatureSlider != null)
+            TemperatureValueText.Text = TemperatureSlider.Value.ToString("0.00");
+        if (TopPValueText != null && TopPSlider != null)
+            TopPValueText.Text = TopPSlider.Value.ToString("0.00");
+    }
+
+    private async void OnApplyInferenceSettingsClick(object sender, RoutedEventArgs e)
+    {
+        float temp = (float)Math.Round(TemperatureSlider.Value, 2);
+        float topP = (float)Math.Round(TopPSlider.Value, 2);
+        string kv = (KvCacheTypeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "f16";
+        int ubatch = int.TryParse((NUbatchCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int u) ? u : 1024;
+
+        bool engineReloadNeeded =
+            !string.Equals(_modelLib.Core.KvCacheType, kv, StringComparison.OrdinalIgnoreCase) ||
+            _modelLib.Core.NUbatch != ubatch;
+
+        _modelLib.Core.Temperature = temp;
+        _modelLib.Core.TopP = topP;
+        _modelLib.Core.KvCacheType = kv;
+        _modelLib.Core.NUbatch = ubatch;
+        _modelLib.SaveCore();
+
+        if (_engine != null)
+        {
+            _engine.SetSampling(temp, topP);
+            if (engineReloadNeeded)
+            {
+                _loadedModelFile = null;
+                if (_engine.IsModelLoaded && _engine.State == ControlState.Idle)
+                    _engine.UnloadModel();
+            }
+        }
+
+        ApplyInferenceSettingsButton.IsEnabled = false;
+        int syncedRemote = 0;
+        bool remoteReloading = false;
+        try
+        {
+            foreach (var srv in _servers)
+            {
+                string? url = _bootstrap.GetResolvedUrl(srv);
+                if (string.IsNullOrWhiteSpace(url)) continue;
+                try
+                {
+                    var client = new GamerXServerClient(url, srv.Token);
+                    bool rel = await client.UpdateInferenceConfigAsync(kv, ubatch, temp, topP, reloadIfNeeded: true);
+                    syncedRemote++;
+                    if (rel)
+                    {
+                        remoteReloading = true;
+                        StartBootstrapWatcher(srv, url);
+                    }
+                }
+                catch { /* ignore offline/disconnected server */ }
+            }
+
+            string summary = $"已保存：Temp={temp:0.00} · Top-P={topP:0.00} · KV={kv.ToUpperInvariant()} · uBatch={ubatch}";
+            if (syncedRemote > 0)
+                summary += remoteReloading ? $"（已同步 {syncedRemote} 台远端并重载）" : $"（已热更新 {syncedRemote} 台远端）";
+            InferenceConfigStatusText.Text = summary;
+        }
+        finally
+        {
+            ApplyInferenceSettingsButton.IsEnabled = true;
+        }
     }
 
     private LocalModelEntry? ActiveModel =>
@@ -1026,7 +1125,11 @@ public partial class MainWindow : Window
                         nGpuLayers: 99,
                         nCtx: 16384,
                         flashAttn: true,
-                        out var err);
+                        out var err,
+                        kvCacheType: _modelLib.Core.KvCacheType,
+                        nUbatch: _modelLib.Core.NUbatch,
+                        temperature: _modelLib.Core.Temperature,
+                        topP: _modelLib.Core.TopP);
                     return (ok, err);
                 });
                 if (!loaded)

@@ -131,6 +131,27 @@ internal static class NativeMethods
         nuint errBufSize);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int gx_engine_load_model_ex(
+        nint engine,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string modelPath,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? mmprojPath,
+        int nGpuLayers,
+        int nCtx,
+        byte flashAttn,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string kvCacheType,
+        int nUbatch,
+        float temperature,
+        float topP,
+        byte[] errBuf,
+        nuint errBufSize);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int gx_engine_set_sampling(
+        nint engine,
+        float temperature,
+        float topP);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void gx_engine_unload_model(nint engine);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
@@ -332,15 +353,32 @@ public sealed class NativeEngine : IGameControlEngine
         int nCtx,
         bool flashAttn,
         out string error)
+        => TryLoadModel(modelPath, mmprojPath, nGpuLayers, nCtx, flashAttn, out error, "f16", 1024, 0.0f, 0.95f);
+
+    public bool TryLoadModel(
+        string modelPath,
+        string? mmprojPath,
+        int nGpuLayers,
+        int nCtx,
+        bool flashAttn,
+        out string error,
+        string kvCacheType,
+        int nUbatch = 1024,
+        float temperature = 0.0f,
+        float topP = 0.95f)
     {
         var errBuf = new byte[512];
-        int rc = NativeMethods.gx_engine_load_model(
+        int rc = NativeMethods.gx_engine_load_model_ex(
             _handle,
             modelPath,
             mmprojPath,
             nGpuLayers,
             nCtx,
             flashAttn ? (byte)1 : (byte)0,
+            string.IsNullOrWhiteSpace(kvCacheType) ? "f16" : kvCacheType,
+            nUbatch > 0 ? nUbatch : 1024,
+            temperature,
+            topP,
             errBuf,
             (nuint)errBuf.Length);
         if (rc == 0)
@@ -352,6 +390,9 @@ public sealed class NativeEngine : IGameControlEngine
         error = Encoding.UTF8.GetString(errBuf, 0, len >= 0 ? len : errBuf.Length);
         return false;
     }
+
+    public bool SetSampling(float temperature, float topP)
+        => NativeMethods.gx_engine_set_sampling(_handle, temperature, topP) == 0;
 
     public void UnloadModel() => NativeMethods.gx_engine_unload_model(_handle);
     public bool ResetSession() => NativeMethods.gx_engine_reset_session(_handle) == 0;

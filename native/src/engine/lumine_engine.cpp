@@ -14,6 +14,7 @@
 #include <optional>
 #include <sstream>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -52,19 +53,25 @@ struct CachedEpisode {
 struct ActionGrammarGpuState {
     struct BodyToken {
         llama_token id;
+        int32_t sparse_idx = -1;
         std::string bytes;
     };
     struct MaskInput {
         ggml_tensor* tensor = nullptr;
         std::optional<protocol::ActionGrammar> uploaded;
+        int64_t uploaded_width = 0;
     };
 
     int32_t n_vocab = 0;
     bool configured = false;
     std::array<llama_token, kGrammarMarkers.size()> marker_ids{};
+    std::array<int32_t, kGrammarMarkers.size()> marker_sparse_idx{};
     std::vector<llama_token> end_tokens;
+    std::vector<int32_t> end_sparse_idx;
     std::vector<BodyToken> body_tokens;
+    std::vector<int32_t> sparse_ids;
     std::vector<float> mask;
+    std::vector<float> sparse_mask;
 
     protocol::ActionGrammar fsm;
     std::array<protocol::ActionGrammar, 4> slot_fsms{};
@@ -98,13 +105,43 @@ struct ActionGrammarGpuState {
         }
     }
 
-    void upload(MaskInput& input, const protocol::ActionGrammar& state) {
-        if (!input.tensor || !input.tensor->buffer || input.uploaded == state) {
+    void build_sparse_mask(const protocol::ActionGrammar& state) {
+        constexpr float blocked = -1e30f;
+        const bool free = !configured || state.complete();
+        std::fill(sparse_mask.begin(), sparse_mask.end(), free ? 0.0f : blocked);
+        if (free) {
             return;
         }
-        build_mask(state);
-        ggml_backend_tensor_set(input.tensor, mask.data(), 0, ggml_nbytes(input.tensor));
+        for (const auto& token : body_tokens) {
+            if (token.sparse_idx >= 0 && state.accepts(token.bytes)) {
+                sparse_mask[static_cast<size_t>(token.sparse_idx)] = 0.0f;
+            }
+        }
+        for (size_t i = 0; i < kGrammarMarkers.size(); ++i) {
+            const int32_t sidx = marker_sparse_idx[i];
+            if (sidx >= 0) {
+                sparse_mask[static_cast<size_t>(sidx)] = state.accepts(kGrammarMarkers[i]) ? 0.0f : blocked;
+            }
+        }
+    }
+
+    void upload(MaskInput& input, const protocol::ActionGrammar& state) {
+        if (!input.tensor || !input.tensor->buffer) {
+            return;
+        }
+        const int64_t width = input.tensor->ne[0];
+        if (input.uploaded == state && input.uploaded_width == width) {
+            return;
+        }
+        if (!sparse_ids.empty() && width == static_cast<int64_t>(sparse_ids.size())) {
+            build_sparse_mask(state);
+            ggml_backend_tensor_set(input.tensor, sparse_mask.data(), 0, ggml_nbytes(input.tensor));
+        } else {
+            build_mask(state);
+            ggml_backend_tensor_set(input.tensor, mask.data(), 0, ggml_nbytes(input.tensor));
+        }
         input.uploaded = state;
+        input.uploaded_width = width;
     }
 };
 
@@ -180,12 +217,12 @@ void action_grammar_backend_apply(
         return;
     }
 
-    // Allocate an independent GPU mask input tensor per output slot (row 0 = current FSM, row 1 = speculative FSM).
+    // Allocate an independent GPU mask input tensor per output slot (row 0 = current FSM, row 1..3 = speculative FSMs).
     const size_t slot = st->main_inputs.size();
     ggml_tensor* inp = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, data->logits->ne[0]);
     ggml_format_name(inp, "gx_action_mask_%zu", slot);
     ggml_set_input(inp);
-    st->main_inputs.push_back({inp, std::nullopt});
+    st->main_inputs.push_back({inp, std::nullopt, 0});
     data->logits = ggml_add(ctx, data->logits, inp);
 }
 
@@ -333,18 +370,51 @@ bool LumineEngine::abort_trampoline(void* user_data) {
     return self && self->abort_requested_.load(std::memory_order_relaxed);
 }
 
+static ggml_type parse_kv_cache_type(const std::string& name, std::string& canonical_out) {
+    std::string lower;
+    lower.reserve(name.size());
+    for (unsigned char c : name) {
+        lower.push_back(static_cast<char>(std::tolower(c)));
+    }
+    if (lower == "bf16") {
+        canonical_out = "bf16";
+        return GGML_TYPE_BF16;
+    }
+    if (lower == "fp8" || lower == "f8" || lower == "f8_e4m3" || lower == "e4m3") {
+        canonical_out = "fp8";
+        return GGML_TYPE_F8_E4M3;
+    }
+    if (lower == "q8_0" || lower == "q8") {
+        canonical_out = "q8_0";
+        return GGML_TYPE_Q8_0;
+    }
+    if (lower == "q4_0" || lower == "q4") {
+        canonical_out = "q4_0";
+        return GGML_TYPE_Q4_0;
+    }
+    canonical_out = "f16";
+    return GGML_TYPE_F16;
+}
+
 bool LumineEngine::load_model(
     const std::string& model_path,
     const std::string& mmproj_path,
     int32_t n_gpu_layers,
     int32_t n_ctx,
     bool flash_attn,
-    std::string& error_out) {
+    std::string& error_out,
+    const std::string& kv_cache_type,
+    int32_t n_ubatch,
+    float temperature,
+    float top_p) {
     ensure_backend_initialized();
     cancel_pending_compaction();
     std::lock_guard<std::mutex> lock(mu_);
     model_loaded_.store(false, std::memory_order_release);
     mtp_device_rows_ = false;
+    vision_gpu_direct_ = false;
+    sparse_target_ready_ = false;
+    sparse_mtp_ready_ = false;
     mtp_pos_ = 0;
     sash_rebuild_needed_ = false;
     system_checkpoint_.clear();
@@ -353,8 +423,15 @@ bool LumineEngine::load_model(
     episodes_.clear();
     episodes_evicted_since_compact_ = false;
 
-    if (ctx_) llama_set_sampler(ctx_, 0, nullptr);
-    if (ctx_mtp_) llama_set_sampler(ctx_mtp_, 0, nullptr);
+    if (ctx_) {
+        llama_set_sparse_lm_head_active(ctx_, false);
+        llama_set_external_embd_dev(ctx_, nullptr);
+        llama_set_sampler(ctx_, 0, nullptr);
+    }
+    if (ctx_mtp_) {
+        llama_set_sparse_lm_head_active(ctx_mtp_, false);
+        llama_set_sampler(ctx_mtp_, 0, nullptr);
+    }
     if (gpu_sampler_) { llama_sampler_free(gpu_sampler_); gpu_sampler_ = nullptr; }
     if (gpu_mtp_sampler_) { llama_sampler_free(gpu_mtp_sampler_); gpu_mtp_sampler_ = nullptr; }
     delete grammar_state_;
@@ -390,7 +467,11 @@ bool LumineEngine::load_model(
     }
 
     n_ctx_ = n_ctx > 0 ? n_ctx : 16384;
-    n_batch_ = 1024;
+    n_ubatch_ = std::clamp(n_ubatch > 0 ? n_ubatch : 1024, 256, 4096);
+    n_batch_ = std::max(2048, n_ubatch_);
+    temperature_ = std::clamp(temperature, 0.0f, 2.0f);
+    top_p_ = std::clamp(top_p, 0.05f, 1.0f);
+    ggml_type kv_type = parse_kv_cache_type(kv_cache_type, kv_cache_type_);
     n_embd_ = llama_model_n_embd_out(model_);
     n_embd_inp_ = llama_model_n_embd_inp(model_);
     const bool has_mtp = llama_model_n_layer_nextn(model_) > 0;
@@ -398,16 +479,28 @@ bool LumineEngine::load_model(
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = static_cast<uint32_t>(n_ctx_);
     cparams.n_batch = static_cast<uint32_t>(n_batch_);
-    cparams.n_ubatch = 512;
+    cparams.n_ubatch = static_cast<uint32_t>(n_ubatch_);
     cparams.n_rs_seq = has_mtp ? static_cast<uint32_t>(kMaxMtpDraftHops + 1) : 0u;
     cparams.n_outputs_max_per_seq = has_mtp ? static_cast<uint32_t>(kMaxMtpDraftHops + 1) : 1u;
     cparams.n_threads = static_cast<int32_t>(std::max(1u, std::thread::hardware_concurrency() / 2));
     cparams.n_threads_batch = cparams.n_threads;
-    cparams.flash_attn_type = flash_attn ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
+    cparams.type_k = kv_type;
+    cparams.type_v = kv_type;
+    // Quantized / FP8 V cache requires FlashAttention enabled.
+    const bool need_fa = flash_attn || kv_type == GGML_TYPE_F8_E4M3 || ggml_is_quantized(kv_type);
+    cparams.flash_attn_type = need_fa ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_AUTO;
     cparams.abort_callback = &LumineEngine::abort_trampoline;
     cparams.abort_callback_data = this;
 
     ctx_ = llama_init_from_model(model_, cparams);
+    if (!ctx_ && kv_type != GGML_TYPE_F16) {
+        // Graceful fallback to F16 KV cache if the device/build does not support the requested KV type.
+        kv_type = GGML_TYPE_F16;
+        kv_cache_type_ = "f16";
+        cparams.type_k = GGML_TYPE_F16;
+        cparams.type_v = GGML_TYPE_F16;
+        ctx_ = llama_init_from_model(model_, cparams);
+    }
     if (!ctx_) {
         llama_model_free(model_);
         model_ = nullptr;
@@ -415,6 +508,7 @@ bool LumineEngine::load_model(
         return false;
     }
     n_batch_ = static_cast<int32_t>(llama_n_batch(ctx_));
+    n_ubatch_ = static_cast<int32_t>(llama_n_ubatch(ctx_));
 
     if (has_mtp) {
         llama_context_params mctx_params = llama_context_default_params();
@@ -427,11 +521,18 @@ bool LumineEngine::load_model(
         mctx_params.n_rs_seq = 0;
         mctx_params.n_threads = cparams.n_threads;
         mctx_params.n_threads_batch = cparams.n_threads;
+        mctx_params.type_k = kv_type;
+        mctx_params.type_v = kv_type;
         mctx_params.flash_attn_type = cparams.flash_attn_type;
         mctx_params.abort_callback = &LumineEngine::abort_trampoline;
         mctx_params.abort_callback_data = this;
 
         ctx_mtp_ = llama_init_from_model(model_, mctx_params);
+        if (!ctx_mtp_ && kv_type != GGML_TYPE_F16) {
+            mctx_params.type_k = GGML_TYPE_F16;
+            mctx_params.type_v = GGML_TYPE_F16;
+            ctx_mtp_ = llama_init_from_model(model_, mctx_params);
+        }
         if (ctx_mtp_) {
             llama_set_embeddings_nextn(ctx_, true, /*masked*/ false);
             // Enable masked nextn output on ctx_mtp_ for multi-hop chaining (Hop 1 -> Hop 2 -> Hop 3).
@@ -468,6 +569,9 @@ bool LumineEngine::load_model(
             error_out = "Failed to load vision projector (mmproj): " + mmproj_path;
             return false;
         }
+        // Enable GPU-direct vision prefill (skip 14 MB D2H + H2D PCIe round-trip on every frame).
+        vision_gpu_direct_ = (n_gpu_layers != 0);
+        mtmd_set_keep_embd_on_device(mtmd_, vision_gpu_direct_);
     }
 
     SashConfig scfg;
@@ -480,12 +584,13 @@ bool LumineEngine::load_model(
     sash_reasoning_rounds_.store(0, std::memory_order_release);
     sash_action_frames_.store(0, std::memory_order_release);
 
-    // Only pieces composed of action bytes can participate in a body transition.
+    // Build exact ActionGrammar token subset + compact Sparse Action LM Head (~600-1200 rows out of 248k).
     const llama_vocab* vocab = llama_model_get_vocab(model_);
     const int32_t n_vocab = llama_vocab_n_tokens(vocab);
     grammar_state_ = new ActionGrammarGpuState();
     grammar_state_->n_vocab = n_vocab;
     grammar_state_->mask.resize(static_cast<size_t>(n_vocab));
+    grammar_state_->marker_sparse_idx.fill(-1);
     grammar_state_->configured = true;
     for (size_t i = 0; i < kGrammarMarkers.size(); ++i) {
         const auto marker = kGrammarMarkers[i];
@@ -495,15 +600,56 @@ bool LumineEngine::load_model(
         }
     }
 
+    std::vector<std::string_view> canonical_keys;
+    canonical_keys.reserve(protocol::kCanonicalKeyCount);
     std::array<bool, 256> action_bytes{};
+    std::array<bool, 256> num_bytes{};
     for (const unsigned char byte : std::string_view("0123456789+- ")) {
         action_bytes[byte] = true;
+        num_bytes[byte] = true;
     }
     for (uint16_t k = 0; k < protocol::kCanonicalKeyCount; ++k) {
         if (const auto binding = protocol::lookup_key_by_id(k)) {
+            canonical_keys.push_back(binding->canonical_name);
             for (const unsigned char byte : binding->canonical_name) {
                 action_bytes[byte] = true;
             }
+        }
+    }
+    auto is_possible_key_piece = [&](std::string_view sv) -> bool {
+        size_t pos = 0;
+        while (pos < sv.size()) {
+            while (pos < sv.size() && sv[pos] == ' ') ++pos;
+            if (pos >= sv.size()) break;
+            const size_t start = pos;
+            while (pos < sv.size() && sv[pos] != ' ') ++pos;
+            const std::string_view run = sv.substr(start, pos - start);
+            bool matched = false;
+            for (const auto key : canonical_keys) {
+                if (key.find(run) != std::string_view::npos) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) return false;
+        }
+        return true;
+    };
+
+    std::unordered_map<int32_t, int32_t> tok_to_sparse;
+    auto register_sparse = [&](int32_t id) -> int32_t {
+        if (id < 0 || id >= n_vocab) return -1;
+        auto it = tok_to_sparse.find(id);
+        if (it != tok_to_sparse.end()) return it->second;
+        const int32_t sidx = static_cast<int32_t>(grammar_state_->sparse_ids.size());
+        grammar_state_->sparse_ids.push_back(id);
+        tok_to_sparse.emplace(id, sidx);
+        return sidx;
+    };
+
+    if (grammar_state_->configured) {
+        for (size_t i = 0; i < kGrammarMarkers.size(); ++i) {
+            grammar_state_->marker_sparse_idx[i] = register_sparse(grammar_state_->marker_ids[i]);
         }
     }
 
@@ -511,18 +657,61 @@ bool LumineEngine::load_model(
     for (int32_t id = 0; id < n_vocab; ++id) {
         if (llama_vocab_is_eog(vocab, id)) {
             grammar_state_->end_tokens.push_back(id);
+            grammar_state_->end_sparse_idx.push_back(register_sparse(id));
         }
         const int32_t len = llama_token_to_piece(vocab, id, piece, sizeof(piece), 0, true);
-        if (len > 0 && std::all_of(piece, piece + len, [&](unsigned char byte) { return action_bytes[byte]; })) {
-            grammar_state_->body_tokens.push_back({id, std::string(piece, static_cast<size_t>(len))});
+        if (len > 0) {
+            const std::string_view sv(piece, static_cast<size_t>(len));
+            const bool all_action = std::all_of(sv.begin(), sv.end(),
+                [&](unsigned char b) { return action_bytes[b]; });
+            if (all_action) {
+                const bool all_num = std::all_of(sv.begin(), sv.end(),
+                    [&](unsigned char b) { return num_bytes[b]; });
+                if (all_num || is_possible_key_piece(sv)) {
+                    const int32_t sidx = register_sparse(id);
+                    grammar_state_->body_tokens.push_back({id, sidx, std::string(sv)});
+                }
+            }
         }
     }
+    grammar_state_->sparse_mask.resize(grammar_state_->sparse_ids.size(), 0.0f);
+
+    if (grammar_state_->configured && !grammar_state_->sparse_ids.empty() &&
+        static_cast<int32_t>(grammar_state_->sparse_ids.size()) < n_vocab / 4) {
+        sparse_target_ready_ = llama_set_sparse_lm_head(
+            ctx_, grammar_state_->sparse_ids.data(), static_cast<int32_t>(grammar_state_->sparse_ids.size()));
+        if (ctx_mtp_) {
+            sparse_mtp_ready_ = llama_set_sparse_lm_head(
+                ctx_mtp_, grammar_state_->sparse_ids.data(), static_cast<int32_t>(grammar_state_->sparse_ids.size()));
+        }
+    }
+
+    rebuild_samplers_locked();
+
+    model_loaded_.store(true, std::memory_order_release);
+    state_.store(GX_STATE_IDLE, std::memory_order_release);
+    return true;
+}
+
+void LumineEngine::rebuild_samplers_locked() {
+    if (!ctx_ || !grammar_state_) return;
+    llama_set_sampler(ctx_, 0, nullptr);
+    if (ctx_mtp_) llama_set_sampler(ctx_mtp_, 0, nullptr);
+    if (gpu_sampler_) { llama_sampler_free(gpu_sampler_); gpu_sampler_ = nullptr; }
+    if (gpu_mtp_sampler_) { llama_sampler_free(gpu_mtp_sampler_); gpu_mtp_sampler_ = nullptr; }
 
     auto sp = llama_sampler_chain_default_params();
     gpu_sampler_ = llama_sampler_chain_init(sp);
     llama_sampler_chain_add(gpu_sampler_, llama_sampler_init(&kActionGrammarIface, new ActionGrammarBinding{grammar_state_, false}));
-    llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_top_p(0.95f, 1));
-    llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_dist(rng_seed_++));
+    if (temperature_ <= 0.001f) {
+        llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_greedy());
+    } else {
+        if (top_p_ < 0.999f) {
+            llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_top_p(top_p_, 1));
+        }
+        llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_temp(temperature_));
+        llama_sampler_chain_add(gpu_sampler_, llama_sampler_init_dist(rng_seed_++));
+    }
     llama_sampler_chain_add(gpu_sampler_, make_gpu_sample_token_only_sampler());
     llama_set_sampler(ctx_, 0, gpu_sampler_);
 
@@ -533,10 +722,117 @@ bool LumineEngine::load_model(
         llama_sampler_chain_add(gpu_mtp_sampler_, make_gpu_sample_token_only_sampler());
         llama_set_sampler(ctx_mtp_, 0, gpu_mtp_sampler_);
     }
+}
 
-    model_loaded_.store(true, std::memory_order_release);
-    state_.store(GX_STATE_IDLE, std::memory_order_release);
+bool LumineEngine::set_sampling_params(float temperature, float top_p) {
+    std::lock_guard<std::mutex> lock(mu_);
+    temperature_ = std::clamp(temperature, 0.0f, 2.0f);
+    top_p_ = std::clamp(top_p, 0.05f, 1.0f);
+    if (model_loaded_.load(std::memory_order_acquire) && ctx_ && grammar_state_) {
+        rebuild_samplers_locked();
+    }
     return true;
+}
+
+std::string LumineEngine::active_kv_cache_type() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return kv_cache_type_;
+}
+
+int32_t LumineEngine::active_n_ubatch() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return n_ubatch_;
+}
+
+float LumineEngine::active_temperature() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return temperature_;
+}
+
+float LumineEngine::active_top_p() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return top_p_;
+}
+
+int32_t LumineEngine::decode_image_chunk_gpu_direct(
+    const mtmd_input_chunk* chunk,
+    const ggml_tensor* embd_dev,
+    int32_t& n_past) {
+    if (!mtmd_ || !ctx_ || !chunk || !embd_dev) {
+        return -1;
+    }
+    const auto chunk_type = mtmd_input_chunk_get_type(chunk);
+    if (chunk_type != MTMD_INPUT_CHUNK_TYPE_IMAGE) {
+        return -1;
+    }
+    const auto* image_tokens = mtmd_input_chunk_get_tokens_image(chunk);
+    if (!image_tokens) {
+        return -1;
+    }
+    const int32_t n_tokens = static_cast<int32_t>(mtmd_image_tokens_get_n_tokens(image_tokens));
+    if (n_tokens <= 0 || embd_dev->ne[1] < n_tokens) {
+        return -1;
+    }
+
+    const bool use_mrope = mtmd_decode_use_mrope(mtmd_);
+    std::vector<mtmd_decoder_pos> rel_pos;
+    if (use_mrope) {
+        rel_pos.resize(static_cast<size_t>(n_tokens));
+        mtmd_helper_image_get_decoder_pos(image_tokens, n_past, rel_pos.data());
+    }
+
+    const bool use_non_causal = mtmd_decode_use_non_causal(mtmd_, chunk);
+    if (use_non_causal) {
+        llama_set_causal_attn(ctx_, false);
+    }
+
+    using BatchPtr = std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)>;
+    BatchPtr batch(llama_batch_ext_init(ctx_), llama_batch_ext_free);
+    int32_t rc = batch ? 0 : -1;
+
+    llama_set_external_embd_dev(ctx_, embd_dev);
+    const int32_t step_limit = std::max(1, n_batch_);
+    for (int32_t off = 0; off < n_tokens && rc == 0; off += step_limit) {
+        const int32_t cnt = std::min(step_limit, n_tokens - off);
+        llama_batch_ext_clear(batch.get());
+        for (int32_t j = 0; j < cnt; ++j) {
+            const int32_t tok_idx = off + j;
+            const int32_t bidx = llama_batch_ext_add_embd_row(batch.get(), 0, tok_idx);
+            if (bidx < 0) {
+                rc = -1;
+                break;
+            }
+            if (use_mrope) {
+                const auto& rp = rel_pos[static_cast<size_t>(tok_idx)];
+                const llama_pos p[4] = {rp.t, rp.y, rp.x, rp.z};
+                if (!llama_batch_ext_set_pos(batch.get(), bidx, p)) {
+                    rc = -1;
+                    break;
+                }
+            } else {
+                const llama_pos p = n_past + tok_idx;
+                if (!llama_batch_ext_set_pos(batch.get(), bidx, &p)) {
+                    rc = -1;
+                    break;
+                }
+            }
+            if (!llama_batch_ext_set_output_logits(batch.get(), bidx, false)) {
+                rc = -1;
+                break;
+            }
+        }
+        if (rc == 0) {
+            rc = llama_process(ctx_, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+        }
+    }
+    llama_set_external_embd_dev(ctx_, nullptr);
+    if (use_non_causal) {
+        llama_set_causal_attn(ctx_, true);
+    }
+    if (rc == 0) {
+        n_past += static_cast<int32_t>(mtmd_input_chunk_get_n_pos(chunk));
+    }
+    return rc;
 }
 
 void LumineEngine::unload_model() {
@@ -545,6 +841,9 @@ void LumineEngine::unload_model() {
     std::lock_guard<std::mutex> lock(mu_);
     model_loaded_.store(false, std::memory_order_release);
     mtp_device_rows_ = false;
+    vision_gpu_direct_ = false;
+    sparse_target_ready_ = false;
+    sparse_mtp_ready_ = false;
     mtp_pos_ = 0;
     sash_rebuild_needed_ = false;
     system_checkpoint_.clear();
@@ -552,8 +851,15 @@ void LumineEngine::unload_model() {
     boundary_pos_end_ = 0;
     episodes_.clear();
     episodes_evicted_since_compact_ = false;
-    if (ctx_) llama_set_sampler(ctx_, 0, nullptr);
-    if (ctx_mtp_) llama_set_sampler(ctx_mtp_, 0, nullptr);
+    if (ctx_) {
+        llama_set_sparse_lm_head_active(ctx_, false);
+        llama_set_external_embd_dev(ctx_, nullptr);
+        llama_set_sampler(ctx_, 0, nullptr);
+    }
+    if (ctx_mtp_) {
+        llama_set_sparse_lm_head_active(ctx_mtp_, false);
+        llama_set_sampler(ctx_mtp_, 0, nullptr);
+    }
     if (gpu_sampler_) { llama_sampler_free(gpu_sampler_); gpu_sampler_ = nullptr; }
     if (gpu_mtp_sampler_) { llama_sampler_free(gpu_mtp_sampler_); gpu_mtp_sampler_ = nullptr; }
     delete grammar_state_;
@@ -644,6 +950,9 @@ bool LumineEngine::eval_text_tokens(
     bool logits_last,
     int32_t& n_past,
     std::string& error_out) {
+    if (!logits_last && ctx_) {
+        llama_set_sparse_lm_head_active(ctx_, false);
+    }
     const llama_vocab* vocab = llama_model_get_vocab(model_);
     int32_t n_tok = -llama_tokenize(
         vocab, text.c_str(), static_cast<int32_t>(text.size()),
@@ -765,6 +1074,8 @@ bool LumineEngine::compact_episodes_locked(
     const std::string& system_prompt, bool force_full_rebuild, std::string& error_out) {
     llama_memory_t mem = llama_get_memory(ctx_);
     if (!mem) return true;
+    llama_set_sparse_lm_head_active(ctx_, false);
+    if (ctx_mtp_) llama_set_sparse_lm_head_active(ctx_mtp_, false);
 
     const int32_t sys_end = sash_.system_pos_end();
     // Enforce multimodal context budget so we always leave >=4096 tokens for new action frames.
@@ -1046,6 +1357,7 @@ InferResult LumineEngine::infer_rgb720(
     llama_pos n_past = turn_pos_start;
     int32_t eval_rc = 0;
     int32_t first_hidden_row = -1;
+    bool last_target_was_sparse = false;
     const auto prefill_started = Clock::now();
     const size_t n_chunks = mtmd_input_chunks_size(chunks.get());
     for (size_t i = 0; i < n_chunks && eval_rc == 0; ++i) {
@@ -1066,7 +1378,12 @@ InferResult LumineEngine::infer_rgb720(
                 // The text helper splits at n_batch_, and samples the final token of the final batch.
                 first_hidden_row = static_cast<int32_t>((n_tokens - 1) % n_batch_);
             }
+            const bool chunk_sparse = last && sparse_target_ready_ && !grammar_state.fsm.in_thought();
+            llama_set_sparse_lm_head_active(ctx_, chunk_sparse);
             eval_rc = mtmd_helper_eval_chunk_single(mtmd_, ctx_, chunk, n_past, 0, n_batch_, last, &n_past);
+            if (last) {
+                last_target_was_sparse = chunk_sparse;
+            }
         } else {
             seen_image_chunk = true;
             const auto vision_started = Clock::now();
@@ -1076,15 +1393,25 @@ InferResult LumineEngine::infer_rgb720(
                 eval_rc = 2;
             }
             if (eval_rc == 0) {
-                float* embd_ptr = mtmd_get_output_embd(mtmd_);
-                if (turn_episode && embd_ptr && n_embd_inp_ > 0) {
-                    const size_t n_img_toks = mtmd_input_chunk_get_n_tokens(chunk);
-                    const size_t n_floats = n_img_toks * static_cast<size_t>(n_embd_inp_);
-                    turn_episode->image_chunk = mtmd_input_chunk_copy(chunk);
-                    turn_episode->vision_embd.assign(embd_ptr, embd_ptr + n_floats);
+                llama_set_sparse_lm_head_active(ctx_, false);
+                const ggml_tensor* embd_dev = vision_gpu_direct_ ? mtmd_get_output_embd_tensor(mtmd_) : nullptr;
+                if (embd_dev != nullptr) {
+                    // GPU-direct vision prefill (0 D2H, 0 H2D!). Host copy for SASH is deferred until thought commits.
+                    if (turn_episode) {
+                        turn_episode->image_chunk = mtmd_input_chunk_copy(chunk);
+                    }
+                    eval_rc = decode_image_chunk_gpu_direct(chunk, embd_dev, n_past);
+                } else {
+                    float* embd_ptr = mtmd_get_output_embd(mtmd_);
+                    if (turn_episode && embd_ptr && n_embd_inp_ > 0) {
+                        const size_t n_img_toks = mtmd_input_chunk_get_n_tokens(chunk);
+                        const size_t n_floats = n_img_toks * static_cast<size_t>(n_embd_inp_);
+                        turn_episode->image_chunk = mtmd_input_chunk_copy(chunk);
+                        turn_episode->vision_embd.assign(embd_ptr, embd_ptr + n_floats);
+                    }
+                    eval_rc = mtmd_helper_decode_image_chunk(mtmd_, ctx_, chunk, embd_ptr,
+                        n_past, 0, n_batch_, &n_past, nullptr, nullptr);
                 }
-                eval_rc = mtmd_helper_decode_image_chunk(mtmd_, ctx_, chunk, embd_ptr,
-                    n_past, 0, n_batch_, &n_past, nullptr, nullptr);
             }
         }
     }
@@ -1183,6 +1510,14 @@ InferResult LumineEngine::infer_rgb720(
     accepted_for_draft_kv.reserve(kMaxMtpDraftHops);
     std::vector<float> mtp_chain_h(static_cast<size_t>(std::max(0, n_embd_)));
 
+    const auto decode_sampled = [&](llama_token raw, bool was_sparse) -> llama_token {
+        if (!was_sparse) return raw;
+        if (raw >= 0 && static_cast<size_t>(raw) < grammar_state.sparse_ids.size()) {
+            return grammar_state.sparse_ids[static_cast<size_t>(raw)];
+        }
+        return LLAMA_TOKEN_NULL;
+    };
+
     int32_t next_logits_idx = -1;
     int32_t hidden_row = first_hidden_row;
     llama_token pending_tok = LLAMA_TOKEN_NULL;
@@ -1195,10 +1530,10 @@ InferResult LumineEngine::infer_rgb720(
         llama_token tok = pending_tok;
         pending_tok = LLAMA_TOKEN_NULL;
         if (tok == LLAMA_TOKEN_NULL) {
-            tok = llama_sampler_sample(gpu_sampler_, ctx_, next_logits_idx);
+            tok = decode_sampled(llama_sampler_sample(gpu_sampler_, ctx_, next_logits_idx), last_target_was_sparse);
         }
 
-        if (llama_vocab_is_eog(vocab, tok)) {
+        if (tok == LLAMA_TOKEN_NULL || llama_vocab_is_eog(vocab, tok)) {
             break;
         }
 
@@ -1206,16 +1541,16 @@ InferResult LumineEngine::infer_rgb720(
         ++step;
         const bool last_token = finished_tok || step >= limit;
 
-        // Multi-hop MTP speculative drafting: T=4 (3 hops) in action phase, T=3 (2 hops) in thought phase.
+        // Multi-hop MTP speculative drafting: T=4 (3 hops) in action phase with Sparse LM Head,
+        // T=2 (1 hop, 100% GPU-direct) in thought phase.
         std::array<llama_token, kMaxMtpDraftHops> drafts{};
         std::array<protocol::ActionGrammar, kMaxMtpDraftHops + 1> chain_fsms{};
         chain_fsms[0] = grammar_state.fsm;
         int32_t n_drafts = 0;
 
         if (mtp_enabled && !last_token && !grammar_state.fsm.complete()) {
-            // Thought phase (high-entropy Chinese prose): 1 hop (T=2, 100% GPU-direct, 0 D2H copy, 0 seq_rm).
-            // Action phase (grammar-constrained structured tokens): 3 hops (T=4, up to 4 tokens/verify).
-            const int32_t phase_hops = grammar_state.fsm.in_thought() ? 1 : kMaxMtpDraftHops;
+            const bool in_thought = grammar_state.fsm.in_thought();
+            const int32_t phase_hops = in_thought ? 1 : kMaxMtpDraftHops;
             const int32_t max_hops = std::min(phase_hops, std::max(0, limit - step));
             if (max_hops > 0) {
                 const int32_t needed_slots = static_cast<int32_t>(accepted_for_draft_kv.size()) + 1 + max_hops;
@@ -1224,6 +1559,9 @@ InferResult LumineEngine::infer_rgb720(
                     mtp_pos_ = 0;
                     accepted_for_draft_kv.clear();
                 }
+
+                const bool mtp_sparse = sparse_mtp_ready_ && !in_thought;
+                llama_set_sparse_lm_head_active(ctx_mtp_, mtp_sparse);
 
                 // Hop 0: catch up any accepted drafts using true target device hidden rows + draft first hop.
                 llama_batch_ext_clear(draft_batch.get());
@@ -1242,8 +1580,8 @@ InferResult LumineEngine::infer_rgb720(
                 grammar_state.use_mtp_fsm = true;
 
                 if (ok_hop0 && llama_process(ctx_mtp_, LLAMA_PROCESS_TYPE_DECODE, draft_batch.get()) == 0) {
-                    const llama_token cand0 = llama_sampler_sample(gpu_mtp_sampler_, ctx_mtp_, -1);
-                    if (!llama_vocab_is_eog(vocab, cand0)) {
+                    const llama_token cand0 = decode_sampled(llama_sampler_sample(gpu_mtp_sampler_, ctx_mtp_, -1), mtp_sparse);
+                    if (cand0 != LLAMA_TOKEN_NULL && !llama_vocab_is_eog(vocab, cand0)) {
                         drafts[0] = cand0;
                         n_drafts = 1;
                         ++out.timing.mtp_proposals;
@@ -1251,10 +1589,12 @@ InferResult LumineEngine::infer_rgb720(
                         advance_fsm_token(chain_fsms[1], cand0);
 
                         // Chained Hops 1 .. max_hops-1 using ctx_mtp_'s own masked nextn hidden state.
-                        // When mtp_device_rows_ is active, stage h_mtp into ctx_'s dedicated scratch row (n_batch_)
-                        // so Hop 1..2 use set_embd_state_row just like Hop 0 -> 100% CUDA Graph reuse on ctx_mtp_!
+                        // Stage h_mtp into ctx_'s scratch row (n_batch_) -> 100% CUDA Graph reuse on ctx_mtp_!
                         bool added_tentative_kv = false;
                         for (int32_t hop = 1; hop < max_hops && !chain_fsms[n_drafts].complete(); ++hop) {
+                            if (chain_fsms[n_drafts].in_thought() != in_thought) {
+                                break;
+                            }
                             const float* h_mtp = llama_get_embeddings_nextn_ith(ctx_mtp_, -1);
                             if (!h_mtp) break;
 
@@ -1278,8 +1618,8 @@ InferResult LumineEngine::infer_rgb720(
                                 break;
                             }
                             added_tentative_kv = true;
-                            const llama_token cand_h = llama_sampler_sample(gpu_mtp_sampler_, ctx_mtp_, -1);
-                            if (llama_vocab_is_eog(vocab, cand_h)) {
+                            const llama_token cand_h = decode_sampled(llama_sampler_sample(gpu_mtp_sampler_, ctx_mtp_, -1), mtp_sparse);
+                            if (cand_h == LLAMA_TOKEN_NULL || llama_vocab_is_eog(vocab, cand_h)) {
                                 break;
                             }
                             drafts[n_drafts] = cand_h;
@@ -1312,13 +1652,19 @@ InferResult LumineEngine::infer_rgb720(
                 return fail_decode("Failed to prepare MTP verification batch");
             }
         }
+        bool target_sparse = sparse_target_ready_ && !last_token;
         for (int32_t slot = 0; slot <= n_drafts; ++slot) {
             grammar_state.slot_fsms[static_cast<size_t>(slot)] = chain_fsms[static_cast<size_t>(slot)];
+            if (chain_fsms[static_cast<size_t>(slot)].in_thought()) {
+                target_sparse = false;
+            }
         }
         grammar_state.active_slot_count = static_cast<size_t>(1 + n_drafts);
+        llama_set_sparse_lm_head_active(ctx_, target_sparse);
 
         const int dec_rc = llama_process(ctx_, LLAMA_PROCESS_TYPE_DECODE, target_batch.get());
         grammar_state.active_slot_count = 0;
+        last_target_was_sparse = target_sparse;
         if (dec_rc != 0) {
             return fail_decode(dec_rc == 2 ? "Inference aborted" :
                 (n_drafts == 0 ? "llama_decode failed during generation"
@@ -1333,7 +1679,7 @@ InferResult LumineEngine::infer_rgb720(
             int32_t accepted = 0;
             bool finished_in_verify = false;
             for (int32_t j = 0; j < n_drafts; ++j) {
-                const llama_token tok_verify = llama_sampler_sample(gpu_sampler_, ctx_, j);
+                const llama_token tok_verify = decode_sampled(llama_sampler_sample(gpu_sampler_, ctx_, j), last_target_was_sparse);
                 if (tok_verify == drafts[j]) {
                     const bool done_draft = append_and_advance_fsm(drafts[j]);
                     accepted_for_draft_kv.push_back({drafts[j], j});
@@ -1423,6 +1769,15 @@ InferResult LumineEngine::infer_rgb720(
     bool schedule_async_compact = false;
     bool schedule_force_full = false;
     if (is_reasoning_mode && rec.has_thought && turn_episode && turn_episode->image_chunk) {
+        // Lazily read vision embedding from GPU ONLY on turns that actually produced a thought (~5% of frames).
+        if (turn_episode->vision_embd.empty() && vision_gpu_direct_ && n_embd_inp_ > 0) {
+            const size_t n_img_toks = mtmd_input_chunk_get_n_tokens(turn_episode->image_chunk);
+            const size_t n_floats = n_img_toks * static_cast<size_t>(n_embd_inp_);
+            turn_episode->vision_embd.resize(n_floats);
+            if (!mtmd_copy_output_embd_to_host(mtmd_, turn_episode->vision_embd.data(), n_floats)) {
+                turn_episode->vision_embd.clear();
+            }
+        }
         turn_episode->thought_text = rec.thought_text;
         turn_episode->post_text = "<|vision_end|>";
         if (!director.empty()) {

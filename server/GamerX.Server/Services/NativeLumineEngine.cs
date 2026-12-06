@@ -32,6 +32,24 @@ public sealed class NativeLumineEngine : IDisposable
         nuint errCap);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int LoadModelExFn(
+        nint h,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string modelPath,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string mmprojPath,
+        int nGpuLayers,
+        int nCtx,
+        int flashAttn,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string kvCacheType,
+        int nUbatch,
+        float temperature,
+        float topP,
+        byte[] errBuf,
+        nuint errCap);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int SetSamplingFn(nint h, float temperature, float topP);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void UnloadModelFn(nint h);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -79,6 +97,8 @@ public sealed class NativeLumineEngine : IDisposable
     private DestroyFn? _destroy;
     private BackendInfoFn? _backendInfo;
     private LoadModelFn? _loadModel;
+    private LoadModelExFn? _loadModelEx;
+    private SetSamplingFn? _setSampling;
     private UnloadModelFn? _unloadModel;
     private IsLoadedFn? _isLoaded;
     private ResetFn? _reset;
@@ -130,6 +150,8 @@ public sealed class NativeLumineEngine : IDisposable
                 _destroy = GetExport<DestroyFn>("gx_srv_destroy");
                 _backendInfo = GetExport<BackendInfoFn>("gx_srv_backend_info");
                 _loadModel = GetExport<LoadModelFn>("gx_srv_load_model");
+                _loadModelEx = TryGetExport<LoadModelExFn>("gx_srv_load_model_ex");
+                _setSampling = TryGetExport<SetSamplingFn>("gx_srv_set_sampling");
                 _unloadModel = GetExport<UnloadModelFn>("gx_srv_unload_model");
                 _isLoaded = GetExport<IsLoadedFn>("gx_srv_is_loaded");
                 _reset = GetExport<ResetFn>("gx_srv_reset");
@@ -166,14 +188,22 @@ public sealed class NativeLumineEngine : IDisposable
         int nGpuLayers,
         int nCtx,
         bool flashAttn,
-        out string error)
+        out string error,
+        string kvCacheType = "f16",
+        int nUbatch = 1024,
+        float temperature = 0.0f,
+        float topP = 0.95f)
     {
         if (!EnsureLibraryLoaded(soPath, out error)) return false;
 
         lock (_mu)
         {
             var errBuf = new byte[1024];
-            int rc = _loadModel!(_engineHandle, modelPath, mmprojPath, nGpuLayers, nCtx, flashAttn ? 1 : 0, errBuf, (nuint)errBuf.Length);
+            int rc = _loadModelEx != null
+                ? _loadModelEx(_engineHandle, modelPath, mmprojPath, nGpuLayers, nCtx, flashAttn ? 1 : 0,
+                    kvCacheType, nUbatch, temperature, topP, errBuf, (nuint)errBuf.Length)
+                : _loadModel!(_engineHandle, modelPath, mmprojPath, nGpuLayers, nCtx, flashAttn ? 1 : 0,
+                    errBuf, (nuint)errBuf.Length);
             if (rc != 0)
             {
                 error = ReadCString(errBuf);
@@ -196,6 +226,15 @@ public sealed class NativeLumineEngine : IDisposable
                 _unloadModel(_engineHandle);
             LoadedModelFile = string.Empty;
             LoadedProjectorFile = string.Empty;
+        }
+    }
+
+    public bool SetSampling(float temperature, float topP)
+    {
+        lock (_mu)
+        {
+            if (_engineHandle == nint.Zero || _setSampling == null) return false;
+            return _setSampling(_engineHandle, temperature, topP) == 0;
         }
     }
 

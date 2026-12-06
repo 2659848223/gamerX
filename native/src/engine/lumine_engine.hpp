@@ -18,6 +18,8 @@ struct llama_model;
 struct llama_context;
 struct llama_sampler;
 struct mtmd_context;
+struct mtmd_input_chunk;
+struct ggml_tensor;
 
 namespace gamerx::engine {
 
@@ -61,7 +63,17 @@ public:
         int32_t n_gpu_layers,
         int32_t n_ctx,
         bool flash_attn,
-        std::string& error_out);
+        std::string& error_out,
+        const std::string& kv_cache_type = "f16",
+        int32_t n_ubatch = 1024,
+        float temperature = 0.0f,
+        float top_p = 0.95f);
+
+    bool set_sampling_params(float temperature, float top_p);
+    std::string active_kv_cache_type() const;
+    int32_t active_n_ubatch() const;
+    float active_temperature() const;
+    float active_top_p() const;
 
     void unload_model();
     bool is_model_loaded() const;
@@ -102,6 +114,11 @@ private:
     void cancel_pending_compaction();
     void compact_worker_loop();
     void rollback_turn(int32_t start_pos);
+    void rebuild_samplers_locked();
+    int32_t decode_image_chunk_gpu_direct(
+        const mtmd_input_chunk* chunk,
+        const ggml_tensor* embd_dev,
+        int32_t& n_past);
 
     mutable std::mutex mu_;
     llama_model* model_ = nullptr;
@@ -133,7 +150,14 @@ private:
     std::string compact_prompt_;
 
     int32_t n_ctx_ = 16384;
-    int32_t n_batch_ = 1024;
+    int32_t n_batch_ = 2048;
+    int32_t n_ubatch_ = 1024;
+    std::string kv_cache_type_ = "f16";
+    float temperature_ = 0.0f;
+    float top_p_ = 0.95f;
+    bool vision_gpu_direct_ = false;
+    bool sparse_target_ready_ = false;
+    bool sparse_mtp_ready_ = false;
     SashMemory sash_;
     int32_t steps_since_thought_ = 0;
     int32_t total_turns_ = 0;

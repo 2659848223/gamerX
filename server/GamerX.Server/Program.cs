@@ -73,7 +73,45 @@ app.MapGet("/api/info", async (
         ProjectorFile = store.Config.DefaultProjectorFile,
         GameCount = store.ListGames().Count,
         SupportsHosted = provisioner.HostedStackAvailable,
-        SupportsSplit = true
+        SupportsSplit = true,
+        KvCacheType = store.Config.KvCacheType,
+        NUbatch = store.Config.NUbatch,
+        Temperature = store.Config.Temperature,
+        TopP = store.Config.TopP
+    });
+});
+
+app.MapGet("/api/config/inference", (ServerStorageService store) => Results.Ok(new
+{
+    kvCacheType = store.Config.KvCacheType,
+    nUbatch = store.Config.NUbatch,
+    temperature = store.Config.Temperature,
+    topP = store.Config.TopP
+}));
+
+app.MapPost("/api/config/inference", (
+    UpdateInferenceConfigPayload payload,
+    ServerStorageService store,
+    NativeLumineEngine native,
+    LinuxEnvProvisioner provisioner) =>
+{
+    bool needsReload = store.UpdateInferenceConfig(payload.KvCacheType, payload.NUbatch, payload.Temperature, payload.TopP);
+    if (native.IsModelLoaded && !needsReload)
+    {
+        native.SetSampling(store.Config.Temperature, store.Config.TopP);
+    }
+    else if (needsReload && payload.ReloadIfNeeded && OperatingSystem.IsLinux())
+    {
+        _ = provisioner.TriggerAsync(forceRestartInference: true);
+    }
+    return Results.Ok(new
+    {
+        ok = true,
+        reloading = needsReload && payload.ReloadIfNeeded && OperatingSystem.IsLinux(),
+        kvCacheType = store.Config.KvCacheType,
+        nUbatch = store.Config.NUbatch,
+        temperature = store.Config.Temperature,
+        topP = store.Config.TopP
     });
 });
 

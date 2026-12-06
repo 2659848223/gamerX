@@ -71,6 +71,18 @@ public sealed class ServerStorageService
         if (string.Equals(envAuto, "0", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(envAuto, "false", StringComparison.OrdinalIgnoreCase))
             cfg.AutoBootstrap = false;
+        string? envKv = Environment.GetEnvironmentVariable("GAMERX_KV_CACHE");
+        if (!string.IsNullOrWhiteSpace(envKv)) cfg.KvCacheType = NormalizeKvType(envKv);
+        if (int.TryParse(Environment.GetEnvironmentVariable("GAMERX_N_UBATCH"), out int envUbatch) && envUbatch >= 256)
+            cfg.NUbatch = Math.Clamp(envUbatch, 256, 4096);
+        if (float.TryParse(Environment.GetEnvironmentVariable("GAMERX_TEMPERATURE"), System.Globalization.CultureInfo.InvariantCulture, out float envTemp))
+            cfg.Temperature = Math.Clamp(envTemp, 0f, 2f);
+        if (float.TryParse(Environment.GetEnvironmentVariable("GAMERX_TOP_P"), System.Globalization.CultureInfo.InvariantCulture, out float envTopP))
+            cfg.TopP = Math.Clamp(envTopP, 0.05f, 1f);
+        cfg.KvCacheType = NormalizeKvType(cfg.KvCacheType);
+        cfg.NUbatch = Math.Clamp(cfg.NUbatch > 0 ? cfg.NUbatch : 1024, 256, 4096);
+        cfg.Temperature = Math.Clamp(cfg.Temperature, 0f, 2f);
+        cfg.TopP = Math.Clamp(cfg.TopP > 0f ? cfg.TopP : 0.95f, 0.05f, 1f);
         if (!string.IsNullOrWhiteSpace(cfg.ModelRepoUrl))
             cfg.ModelRepoUrl = NormalizeRepoUrl(cfg.ModelRepoUrl);
         if (string.IsNullOrWhiteSpace(cfg.ModelsDir))
@@ -107,6 +119,52 @@ public sealed class ServerStorageService
             File.WriteAllText(ConfigPath, JsonSerializer.Serialize(Config, JsonOpts));
         }
         catch { /* non-fatal */ }
+    }
+
+    public static string NormalizeKvType(string? raw)
+    {
+        return (raw ?? "f16").Trim().ToLowerInvariant() switch
+        {
+            "bf16" => "bf16",
+            "fp8" or "f8" or "f8_e4m3" or "e4m3" => "fp8",
+            "q8_0" or "q8" => "q8_0",
+            "q4_0" or "q4" => "q4_0",
+            _ => "f16"
+        };
+    }
+
+    public bool UpdateInferenceConfig(string? kvCacheType, int? nUbatch, float? temperature, float? topP)
+    {
+        bool needsReload = false;
+        if (!string.IsNullOrWhiteSpace(kvCacheType))
+        {
+            string norm = NormalizeKvType(kvCacheType);
+            if (!string.Equals(Config.KvCacheType, norm, StringComparison.OrdinalIgnoreCase))
+            {
+                Config.KvCacheType = norm;
+                needsReload = true;
+            }
+        }
+        if (nUbatch.HasValue)
+        {
+            int clamped = Math.Clamp(nUbatch.Value, 256, 4096);
+            if (Config.NUbatch != clamped)
+            {
+                Config.NUbatch = clamped;
+                needsReload = true;
+            }
+        }
+        if (temperature.HasValue)
+            Config.Temperature = Math.Clamp(temperature.Value, 0f, 2f);
+        if (topP.HasValue)
+            Config.TopP = Math.Clamp(topP.Value, 0.05f, 1f);
+
+        try
+        {
+            File.WriteAllText(ConfigPath, JsonSerializer.Serialize(Config, JsonOpts));
+        }
+        catch { /* non-fatal */ }
+        return needsReload;
     }
 
     public string GetGameDir(string gameId) => Path.Combine(GamesDir, SanitizeId(gameId));

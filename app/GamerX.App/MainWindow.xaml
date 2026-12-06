@@ -456,6 +456,72 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- Section 2.5: 推理参数 -->
+                            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,12">
+                                        <StackPanel DockPanel.Dock="Left">
+                                            <TextBlock Text="推理参数" FontSize="15" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="InferenceConfigStatusText" Text="适用于本机核心与已连接远端服务器" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <Button x:Name="ApplyInferenceSettingsButton" DockPanel.Dock="Right" Content="保存并应用" Style="{StaticResource PrimaryButton}"
+                                                VerticalAlignment="Center" Click="OnApplyInferenceSettingsClick"/>
+                                    </DockPanel>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="96"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                            <ColumnDefinition Width="18"/>
+                                            <ColumnDefinition Width="72"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="52"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Temperature" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <Slider x:Name="TemperatureSlider" Grid.Column="1" Minimum="0" Maximum="1.5" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                                Value="0" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
+                                        <TextBlock x:Name="TemperatureValueText" Grid.Column="2" Text="0.00" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                        <TextBlock Grid.Column="4" Text="Top-P" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <Slider x:Name="TopPSlider" Grid.Column="5" Minimum="0.1" Maximum="1.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                                Value="0.95" VerticalAlignment="Center" ValueChanged="OnInferenceSliderChanged"/>
+                                        <TextBlock x:Name="TopPValueText" Grid.Column="6" Text="0.95" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="96"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="18"/>
+                                            <ColumnDefinition Width="72"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="KV Cache" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <ComboBox x:Name="KvCacheTypeCombo" Grid.Column="1" Height="34" Padding="10,6"
+                                                  FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                  Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                                  BorderBrush="{StaticResource BorderStrong}">
+                                            <ComboBoxItem Content="F16" Tag="f16"/>
+                                            <ComboBoxItem Content="BF16" Tag="bf16"/>
+                                            <ComboBoxItem Content="FP8 (E4M3)" Tag="fp8"/>
+                                            <ComboBoxItem Content="Q8_0" Tag="q8_0"/>
+                                            <ComboBoxItem Content="Q4_0" Tag="q4_0"/>
+                                        </ComboBox>
+                                        <TextBlock Grid.Column="3" Text="uBatch" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <ComboBox x:Name="NUbatchCombo" Grid.Column="4" Height="34" Padding="10,6"
+                                                  FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                  Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
+                                                  BorderBrush="{StaticResource BorderStrong}">
+                                            <ComboBoxItem Content="512" Tag="512"/>
+                                            <ComboBoxItem Content="1024" Tag="1024"/>
+                                            <ComboBoxItem Content="2048" Tag="2048"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
                             <!-- Section 3: 按键映射组 -->
                             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
                                 <StackPanel>

@@ -14,6 +14,9 @@ public interface IGameControlEngine : IDisposable
 
     EngineTelemetry GetTelemetry();
     bool TryLoadModel(string modelPath, string? mmprojPath, int nGpuLayers, int nCtx, bool flashAttn, out string error);
+    bool TryLoadModel(string modelPath, string? mmprojPath, int nGpuLayers, int nCtx, bool flashAttn, out string error, string kvCacheType, int nUbatch = 1024, float temperature = 0.0f, float topP = 0.95f)
+        => TryLoadModel(modelPath, mmprojPath, nGpuLayers, nCtx, flashAttn, out error);
+    bool SetSampling(float temperature, float topP) => false;
     void UnloadModel();
     bool TryStartControl(string systemPrompt, out string error);
     void PauseControl();

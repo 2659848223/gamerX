@@ -107,6 +107,25 @@ GX_API int32_t gx_engine_load_model(
     char* err_buf,
     size_t err_buf_size);
 
+GX_API int32_t gx_engine_load_model_ex(
+    gx_engine* engine,
+    const char* model_path,
+    const char* mmproj_path,
+    int32_t n_gpu_layers,
+    int32_t n_ctx,
+    uint8_t flash_attn,
+    const char* kv_cache_type,
+    int32_t n_ubatch,
+    float temperature,
+    float top_p,
+    char* err_buf,
+    size_t err_buf_size);
+
+GX_API int32_t gx_engine_set_sampling(
+    gx_engine* engine,
+    float temperature,
+    float top_p);
+
 GX_API void gx_engine_unload_model(gx_engine* engine);
 GX_API uint8_t gx_engine_is_model_loaded(const gx_engine* engine);
 GX_API int32_t gx_engine_reset_session(gx_engine* engine);

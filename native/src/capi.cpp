@@ -131,6 +131,24 @@ int32_t gx_engine_load_model(
     uint8_t flash_attn,
     char* err_buf,
     size_t err_buf_size) {
+    return gx_engine_load_model_ex(
+        engine, model_path, mmproj_path, n_gpu_layers, n_ctx, flash_attn,
+        "f16", 1024, 0.0f, 0.95f, err_buf, err_buf_size);
+}
+
+int32_t gx_engine_load_model_ex(
+    gx_engine* engine,
+    const char* model_path,
+    const char* mmproj_path,
+    int32_t n_gpu_layers,
+    int32_t n_ctx,
+    uint8_t flash_attn,
+    const char* kv_cache_type,
+    int32_t n_ubatch,
+    float temperature,
+    float top_p,
+    char* err_buf,
+    size_t err_buf_size) {
     if (!engine || !model_path) {
         copy_str("null engine or model_path", err_buf, err_buf_size);
         return -1;
@@ -142,12 +160,26 @@ int32_t gx_engine_load_model(
         n_gpu_layers,
         n_ctx,
         flash_attn != 0,
-        err);
+        err,
+        kv_cache_type ? std::string(kv_cache_type) : std::string("f16"),
+        n_ubatch,
+        temperature,
+        top_p);
     if (!ok) {
         copy_str(err, err_buf, err_buf_size);
         return -2;
     }
     return 0;
+}
+
+int32_t gx_engine_set_sampling(
+    gx_engine* engine,
+    float temperature,
+    float top_p) {
+    if (!engine) {
+        return -1;
+    }
+    return engine->impl.set_sampling_params(temperature, top_p) ? 0 : -1;
 }
 
 void gx_engine_unload_model(gx_engine* engine) {

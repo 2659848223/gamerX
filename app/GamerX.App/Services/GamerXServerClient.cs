@@ -29,6 +29,10 @@ public sealed class RemoteServerInfo
     public int GameCount { get; set; }
     public bool SupportsHosted { get; set; }
     public bool SupportsSplit { get; set; }
+    public string KvCacheType { get; set; } = "f16";
+    public int NUbatch { get; set; } = 1024;
+    public float Temperature { get; set; } = 0.0f;
+    public float TopP { get; set; } = 0.95f;
 }
 
 public sealed class ServerModelFileDto
@@ -118,6 +122,32 @@ public sealed class GamerXServerClient
     {
         using var resp = await _http.DeleteAsync($"{BaseUrl}/api/models/{Uri.EscapeDataString(fileName)}", ct);
         resp.EnsureSuccessStatusCode();
+    }
+
+    public async Task<bool> UpdateInferenceConfigAsync(
+        string kvCacheType,
+        int nUbatch,
+        float temperature,
+        float topP,
+        bool reloadIfNeeded = true,
+        CancellationToken ct = default)
+    {
+        string body = JsonSerializer.Serialize(new
+        {
+            kvCacheType,
+            nUbatch,
+            temperature,
+            topP,
+            reloadIfNeeded
+        });
+        using var resp = await _http.PostAsync(
+            $"{BaseUrl}/api/config/inference",
+            new StringContent(body, Encoding.UTF8, "application/json"),
+            ct);
+        resp.EnsureSuccessStatusCode();
+        string json = await resp.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("reloading", out var r) && r.GetBoolean();
     }
 
     public async Task UpdateModelConfigAsync(

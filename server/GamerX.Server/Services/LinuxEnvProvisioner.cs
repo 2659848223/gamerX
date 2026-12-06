@@ -178,12 +178,19 @@ public sealed class LinuxEnvProvisioner
             if (needLoad)
             {
                 if (_native.IsModelLoaded) _native.UnloadModel();
-                SetStep($"4/4 正在加载 {Path.GetFileName(modelPath)} 到显存...");
-                if (!_native.LoadModel(soPath, modelPath, mmprojPath, nGpuLayers: 99, nCtx: 32768, flashAttn: true, out string loadErr))
+                SetStep($"4/4 正在加载 {Path.GetFileName(modelPath)} 到显存 (KV={_storage.Config.KvCacheType}, ubatch={_storage.Config.NUbatch})...");
+                if (!_native.LoadModel(
+                    soPath, modelPath, mmprojPath,
+                    nGpuLayers: 99, nCtx: 32768, flashAttn: true,
+                    out string loadErr,
+                    kvCacheType: _storage.Config.KvCacheType,
+                    nUbatch: _storage.Config.NUbatch,
+                    temperature: _storage.Config.Temperature,
+                    topP: _storage.Config.TopP))
                 {
                     throw new InvalidOperationException($"加载模型失败: {loadErr}");
                 }
-                Log($"内嵌 CUDA 推理核心加载成功: {_native.LoadedModelFile} + {_native.LoadedProjectorFile} ({_native.BackendInfo})");
+                Log($"内嵌 CUDA 推理核心加载成功: {_native.LoadedModelFile} + {_native.LoadedProjectorFile} | KV={_storage.Config.KvCacheType} ubatch={_storage.Config.NUbatch} temp={_storage.Config.Temperature:F2} topP={_storage.Config.TopP:F2} ({_native.BackendInfo})");
             }
 
             // Optional Hosted display/input stack check (does not block Split mode)
