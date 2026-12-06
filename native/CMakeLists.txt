@@ -21,6 +21,8 @@ if (GAMERX_ENABLE_CUDA)
     if (NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
         set(CMAKE_CUDA_ARCHITECTURES "75" CACHE STRING "Target RTX 2080 Ti (Turing SM75)" FORCE)
     endif()
+else()
+    set(GGML_CUDA OFF CACHE BOOL "" FORCE)
 endif()
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../third_party/llama.cpp" "${CMAKE_BINARY_DIR}/llama.cpp")

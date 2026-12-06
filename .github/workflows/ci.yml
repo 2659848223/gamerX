@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LLAMA_CPP_COMMIT: 7258196bf3df9cd7d78e8a00111f5412cf8c55da
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+jobs:
+  windows-ci:
+    name: Windows Native + WPF App + Server Publish
+    runs-on: windows-2022
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout gamerX
+        uses: actions/checkout@v4
+
+      - name: Fetch llama.cpp and apply gamerX patch
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force -Path third_party/llama.cpp | Out-Null
+          Push-Location third_party/llama.cpp
+          git init
+          git remote add origin https://github.com/ggml-org/llama.cpp.git
+          git fetch --depth 1 origin $env:LLAMA_CPP_COMMIT
+          git checkout --detach FETCH_HEAD
+          git apply --check ../../patches/llama_cpp_gamerx.patch
+          git apply ../../patches/llama_cpp_gamerx.patch
+          Pop-Location
+
+      - name: Setup MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Setup Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v6
+
+      - name: Configure & build native core (CPU CI)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S native -B native/build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl.exe `
+            -DCMAKE_CXX_COMPILER=cl.exe `
+            -DGAMERX_ENABLE_CUDA=OFF
+          cmake --build native/build --target gamerx_core gamerx_protocol_tests --parallel
+
+      - name: Run native protocol & SASH unit tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & native/build/gamerx_protocol_tests.exe
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Pack embedded Linux native source bundle
+        shell: pwsh
+        run: |
+          ./server/pack_native_src.ps1
+
+      - name: Publish single-file Linux x64 gamerXserver
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish server/GamerX.Server/GamerX.Server.csproj `
+            -c Release -r linux-x64 --self-contained true `
+            /p:PublishSingleFile=true `
+            -o server/publish-linux
+          New-Item -ItemType Directory -Force -Path app/GamerX.App/server | Out-Null
+          Copy-Item -Force server/publish-linux/gamerXserver app/GamerX.App/server/gamerXserver
+
+      - name: Build WPF client (Release, warnings as errors)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build app/GamerX.sln -c Release /warnaserror
+
+      - name: Verify bundled output files
+        shell: pwsh
+        run: |
+          $out = "app/GamerX.App/bin/Release/net8.0-windows"
+          foreach ($f in @("GamerX.App.exe", "gamerx_core.dll", "server/gamerXserver")) {
+            $p = Join-Path $out $f
+            if (-not (Test-Path $p)) { throw "Missing expected build output: $p" }
+            Get-Item $p | Select-Object FullName, Length
+          }
+
+  linux-server-ci:
+    name: Linux Native Inference Core + Server Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout gamerX
+        uses: actions/checkout@v4
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build build-essential
+
+      - name: Fetch llama.cpp and apply gamerX patch
+        run: |
+          mkdir -p third_party/llama.cpp
+          git -C third_party/llama.cpp init
+          git -C third_party/llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C third_party/llama.cpp fetch --depth 1 origin "$LLAMA_CPP_COMMIT"
+          git -C third_party/llama.cpp checkout --detach FETCH_HEAD
+          git -C third_party/llama.cpp apply --check ../../patches/llama_cpp_gamerx.patch
+          git -C third_party/llama.cpp apply ../../patches/llama_cpp_gamerx.patch
+
+      - name: Pack and extract embedded Linux native source bundle
+        shell: pwsh
+        run: |
+          ./server/pack_native_src.ps1
+          New-Item -ItemType Directory -Force -Path /tmp/gamerx_srv_src | Out-Null
+          tar -xzf server/GamerX.Server/Resources/gamerx_native_src.tar.gz -C /tmp/gamerx_srv_src
+
+      - name: Build Linux libgamerx_infer.so (CPU CI verification)
+        run: |
+          cmake -S /tmp/gamerx_srv_src -B /tmp/gamerx_srv_build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGAMERX_ENABLE_CUDA=OFF
+          cmake --build /tmp/gamerx_srv_build --target gamerx_infer -j"$(nproc)"
+          ls -lh /tmp/gamerx_srv_build/libgamerx_infer.so
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build GamerX.Server (Release, warnings as errors)
+        run: |
+          dotnet build server/GamerX.Server/GamerX.Server.csproj -c Release /warnaserror

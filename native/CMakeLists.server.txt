@@ -15,7 +15,12 @@ set(LLAMA_SUBPROCESS OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
-set(GGML_CUDA ON CACHE BOOL "" FORCE)
+option(GAMERX_ENABLE_CUDA "Build embedded llama.cpp with CUDA backend" ON)
+if (GAMERX_ENABLE_CUDA)
+    set(GGML_CUDA ON CACHE BOOL "" FORCE)
+else()
+    set(GGML_CUDA OFF CACHE BOOL "" FORCE)
+endif()
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/third_party/llama.cpp" "${CMAKE_BINARY_DIR}/llama.cpp")
 

@@ -1,0 +1,191 @@
+name: Release CD
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version label for manual artifact build (e.g. v0.1.0-rc1)'
+        required: false
+        default: 'dev'
+      enable_cuda:
+        description: 'Build Windows native core with CUDA 12.8'
+        type: boolean
+        required: false
+        default: true
+      cuda_archs:
+        description: 'CMake CUDA architectures (75=RTX20, 86=RTX30, 89=RTX40, 120=RTX50)'
+        required: false
+        default: '75;86;89;120'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LLAMA_CPP_COMMIT: 7258196bf3df9cd7d78e8a00111f5412cf8c55da
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+jobs:
+  build-and-release:
+    name: Build Portable Windows Client (CUDA) + Linux Server
+    runs-on: windows-2022
+    timeout-minutes: 90
+
+    steps:
+      - name: Resolve release version & flags
+        id: meta
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/*") {
+            $ver = $env:GITHUB_REF.Substring("refs/tags/".Length)
+            $isTag = "true"
+          } else {
+            $ver = if ([string]::IsNullOrWhiteSpace("${{ inputs.tag }}")) { "dev" } else { "${{ inputs.tag }}" }
+            $isTag = "false"
+          }
+          $enableCuda = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.enable_cuda }}" } else { "true" }
+          $cudaArchs = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and -not [string]::IsNullOrWhiteSpace("${{ inputs.cuda_archs }}")) {
+            "${{ inputs.cuda_archs }}"
+          } else {
+            "75;86;89;120"
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "is_tag=$isTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "enable_cuda=$enableCuda" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "cuda_archs=$cudaArchs" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Checkout gamerX
+        uses: actions/checkout@v4
+
+      - name: Fetch llama.cpp and apply gamerX patch
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force -Path third_party/llama.cpp | Out-Null
+          Push-Location third_party/llama.cpp
+          git init
+          git remote add origin https://github.com/ggml-org/llama.cpp.git
+          git fetch --depth 1 origin $env:LLAMA_CPP_COMMIT
+          git checkout --detach FETCH_HEAD
+          git apply --check ../../patches/llama_cpp_gamerx.patch
+          git apply ../../patches/llama_cpp_gamerx.patch
+          Pop-Location
+
+      - name: Install CUDA Toolkit 12.8
+        if: steps.meta.outputs.enable_cuda == 'true'
+        uses: Jimver/cuda-toolkit@v0.2.35
+        with:
+          cuda: '12.8.1'
+          method: 'local'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust"]'
+
+      - name: Setup MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Setup Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v6
+
+      - name: Configure & build native gamerx_core.dll
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cmakeArgs = @(
+            "-S", "native",
+            "-B", "native/build",
+            "-G", "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_C_COMPILER=cl.exe",
+            "-DCMAKE_CXX_COMPILER=cl.exe"
+          )
+          if ("${{ steps.meta.outputs.enable_cuda }}" -eq "true") {
+            $cudaRoot = $env:CUDA_PATH -replace '\\', '/'
+            $cmakeArgs += @(
+              "-DGAMERX_ENABLE_CUDA=ON",
+              "-DCUDAToolkit_ROOT=$cudaRoot",
+              "-DCMAKE_CUDA_COMPILER=$cudaRoot/bin/nvcc.exe",
+              "-DCMAKE_CUDA_ARCHITECTURES=${{ steps.meta.outputs.cuda_archs }}"
+            )
+          } else {
+            $cmakeArgs += "-DGAMERX_ENABLE_CUDA=OFF"
+          }
+          & cmake @cmakeArgs
+          cmake --build native/build --target gamerx_core gamerx_protocol_tests --parallel
+
+      - name: Run native protocol & SASH unit tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & native/build/gamerx_protocol_tests.exe
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Pack embedded Linux native source & publish gamerXserver
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./server/pack_native_src.ps1
+          dotnet publish server/GamerX.Server/GamerX.Server.csproj `
+            -c Release -r linux-x64 --self-contained true `
+            /p:PublishSingleFile=true `
+            -o server/publish-linux
+          New-Item -ItemType Directory -Force -Path app/GamerX.App/server | Out-Null
+          Copy-Item -Force server/publish-linux/gamerXserver app/GamerX.App/server/gamerXserver
+
+      - name: Publish portable Windows x64 client
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish app/GamerX.App/GamerX.App.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -o dist/GamerX-win-x64
+
+      - name: Package release archives & SHA256SUMS
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist/release | Out-Null
+
+          $zipPath = "dist/release/GamerX-$ver-win-x64.zip"
+          Compress-Archive -Path "dist/GamerX-win-x64/*" -DestinationPath $zipPath -Force
+
+          $srvOut = "dist/release/gamerXserver-$ver-linux-x64"
+          Copy-Item -Force server/publish-linux/gamerXserver $srvOut
+
+          $hashes = @()
+          foreach ($f in @($zipPath, $srvOut)) {
+            $h = (Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant()
+            $hashes += "$h  $(Split-Path -Leaf $f)"
+          }
+          $hashes | Set-Content -Encoding UTF8 "dist/release/SHA256SUMS.txt"
+          Get-Content "dist/release/SHA256SUMS.txt"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamerX-${{ steps.meta.outputs.version }}
+          path: dist/release/*
+          retention-days: 30
+
+      - name: Publish GitHub Release (on v* tags)
+        if: steps.meta.outputs.is_tag == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(steps.meta.outputs.version, '-') }}
+          files: |
+            dist/release/GamerX-${{ steps.meta.outputs.version }}-win-x64.zip
+            dist/release/gamerXserver-${{ steps.meta.outputs.version }}-linux-x64
+            dist/release/SHA256SUMS.txt
