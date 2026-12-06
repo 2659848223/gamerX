@@ -109,6 +109,42 @@ public partial class MainWindow : Window
     private bool _suppressDetailTaskEvent;
     private bool _isDownloading;
 
+    private EditorDialogWindow? _activeModalDialog;
+
+    private void ShowEditorDialog(Panel homePanel, FrameworkElement view, string title, double width, double height, Action? onClosed = null)
+    {
+        if (_activeModalDialog != null) return;
+
+        bool wasInHome = homePanel.Children.Contains(view);
+        if (wasInHome) homePanel.Children.Remove(view);
+        view.Visibility = Visibility.Visible;
+
+        var dlg = new EditorDialogWindow(title, view, width, height) { Owner = this };
+        _activeModalDialog = dlg;
+        ModalDimOverlay.Visibility = Visibility.Visible;
+        try
+        {
+            dlg.ShowDialog();
+        }
+        finally
+        {
+            dlg.DetachBody();
+            view.Visibility = Visibility.Collapsed;
+            if (!homePanel.Children.Contains(view))
+                homePanel.Children.Add(view);
+            ModalDimOverlay.Visibility = Visibility.Collapsed;
+            _activeModalDialog = null;
+            onClosed?.Invoke();
+        }
+    }
+
+    private void CloseActiveModalDialog()
+    {
+        var dlg = _activeModalDialog;
+        if (dlg != null && dlg.IsVisible)
+            dlg.Close();
+    }
+
     public MainWindow()
     {
         InitializeComponent();
@@ -405,6 +441,11 @@ public partial class MainWindow : Window
     // ==================== TAB 1: 游戏管理 ====================
     private void ShowGamesList()
     {
+        if (_activeModalDialog != null)
+        {
+            CloseActiveModalDialog();
+            return;
+        }
         DisconnectRemoteSession();
         GamesListView.Visibility = Visibility.Visible;
         GameDetailView.Visibility = Visibility.Collapsed;
@@ -673,7 +714,7 @@ public partial class MainWindow : Window
     private void OpenGameEditor(GameProfile? game)
     {
         _editingGame = game;
-        GameEditorTitle.Text = game == null ? "添加游戏" : $"游戏设置 · {game.Name}";
+        string title = game == null ? "添加游戏" : $"游戏设置 · {game.Name}";
         GameNameBox.Text = game?.Name ?? string.Empty;
         GameExeBox.Text = game?.ExecutablePath ?? string.Empty;
         GameInstallerBox.Text = string.Empty;
@@ -693,9 +734,7 @@ public partial class MainWindow : Window
         ModeSplit.IsChecked = mode == GameRunMode.Split;
         OnGameModeChanged(this, new RoutedEventArgs());
 
-        GamesListView.Visibility = Visibility.Collapsed;
-        GameDetailView.Visibility = Visibility.Collapsed;
-        GameEditorView.Visibility = Visibility.Visible;
+        ShowEditorDialog(PageGames, GameEditorView, title, 700, 560);
     }
 
     private ImageSource? GetExeIcon(string? exePath)
@@ -1483,6 +1522,7 @@ public partial class MainWindow : Window
     // ==================== TAB 2: 任务提示词（Lumine 2 System Prompt） ====================
     private void ShowTasksList()
     {
+        CloseActiveModalDialog();
         TasksListView.Visibility = Visibility.Visible;
         TaskEditorView.Visibility = Visibility.Collapsed;
     }
@@ -1490,12 +1530,11 @@ public partial class MainWindow : Window
     private void OpenTaskEditor(ActivityTask? task)
     {
         _editingTask = task;
-        TaskEditorTitle.Text = task == null ? "新建任务提示词" : $"编辑任务提示词 · {task.Name}";
+        string title = task == null ? "新建任务提示词" : $"编辑任务提示词 · {task.Name}";
         TaskNameBox.Text = task?.Name ?? string.Empty;
         TaskGuideBox.Text = task != null ? task.GetCombinedGuideText() : ActivityTask.DefaultPromptSkeleton;
 
-        TasksListView.Visibility = Visibility.Collapsed;
-        TaskEditorView.Visibility = Visibility.Visible;
+        ShowEditorDialog(PageTasks, TaskEditorView, title, 820, 680);
     }
 
     private void RenderTasksCards()
@@ -1659,6 +1698,7 @@ public partial class MainWindow : Window
     private void ShowSettingsMain()
     {
         StopServerEditorPolling();
+        CloseActiveModalDialog();
         SettingsMainView.Visibility = Visibility.Visible;
         LocalCoreEditorView.Visibility = Visibility.Collapsed;
         ServerEditorView.Visibility = Visibility.Collapsed;
@@ -1673,9 +1713,7 @@ public partial class MainWindow : Window
         RebuildUnifiedModels();
         InferenceConfigStatusText.Text = string.Empty;
 
-        SettingsMainView.Visibility = Visibility.Collapsed;
-        ServerEditorView.Visibility = Visibility.Collapsed;
-        LocalCoreEditorView.Visibility = Visibility.Visible;
+        ShowEditorDialog(PageSettings, LocalCoreEditorView, "本机核心配置", 780, 720, onClosed: RenderServersCards);
     }
 
     private void StopServerEditorPolling()
@@ -1695,7 +1733,7 @@ public partial class MainWindow : Window
         _serverCatalogProjectors = new List<RemoteModelEntry>();
         _serverEditorNativeUrl = server != null ? _bootstrap.GetResolvedUrl(server) : null;
 
-        ServerEditorTitle.Text = server == null ? "添加服务器" : $"服务器核心 · {server.Name}";
+        string title = server == null ? "添加服务器" : $"服务器核心 · {server.Name}";
         ServerNameBox.Text = server?.Name ?? string.Empty;
         ServerUrlBox.Text = server?.Url ?? string.Empty;
         ServerTokenBox.Text = server?.Token ?? string.Empty;
@@ -1746,11 +1784,12 @@ public partial class MainWindow : Window
         UpdateServerEditorFields(connType);
         UpdateServerComponentsUi(server, info: null);
 
-        SettingsMainView.Visibility = Visibility.Collapsed;
-        LocalCoreEditorView.Visibility = Visibility.Collapsed;
-        ServerEditorView.Visibility = Visibility.Visible;
-
         _ = RefreshServerEditorCoreAsync(server);
+        ShowEditorDialog(PageSettings, ServerEditorView, title, 780, 740, onClosed: () =>
+        {
+            StopServerEditorPolling();
+            RenderServersCards();
+        });
     }
 
     private void UpdateServerComponentsUi(ServerProfile? server, RemoteServerInfo? info)

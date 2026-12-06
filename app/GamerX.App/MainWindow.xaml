@@ -250,13 +250,13 @@
                         </Grid>
                     </Grid>
 
-                    <!-- 1C. Game Settings Editor View -->
-                    <Border x:Name="GameEditorView" Visibility="Collapsed" Style="{StaticResource CardStyle}" VerticalAlignment="Top" MaxWidth="760" HorizontalAlignment="Center" Width="760">
+                    <!-- 1C. Game Settings Editor View (hosted in floating EditorDialogWindow) -->
+                    <ScrollViewer x:Name="GameEditorView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <Border Style="{StaticResource CardStyle}" VerticalAlignment="Top">
                         <StackPanel>
-                            <DockPanel LastChildFill="False" Margin="0,0,0,18">
-                                <Button DockPanel.Dock="Left" Content="← 返回游戏管理" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToGamesClick"/>
-                                <TextBlock x:Name="GameEditorTitle" DockPanel.Dock="Left" Text="添加游戏" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
-                                <Border DockPanel.Dock="Right" Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="3">
+                            <DockPanel LastChildFill="False" Margin="0,0,0,16">
+                                <TextBlock DockPanel.Dock="Left" Text="运行模式" Foreground="{StaticResource TextSecondary}" FontSize="12.5" VerticalAlignment="Center"/>
+                                <Border DockPanel.Dock="Right" Background="#EEF2F7" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="9" Padding="3">
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton x:Name="ModeLocal" Content="本地" GroupName="GameMode" Style="{StaticResource SegmentStyle}" IsChecked="True" Checked="OnGameModeChanged"/>
                                         <RadioButton x:Name="ModeSplit" Content="远程服务器" GroupName="GameMode" Style="{StaticResource SegmentStyle}" Checked="OnGameModeChanged"/>
@@ -312,11 +312,12 @@
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal">
-                                <Button x:Name="SaveGameButton" Content="保存并返回" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnSaveGameClick"/>
+                                <Button x:Name="SaveGameButton" Content="保存" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnSaveGameClick"/>
                                 <Button Content="取消" Style="{StaticResource SecondaryButton}" Click="OnBackToGamesClick"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>
+                    </ScrollViewer>
                 </Grid>
 
                 <!-- ==================== TAB 2: 任务提示词（Lumine 2 System Prompt） ==================== -->
@@ -354,36 +355,30 @@
                         </Grid>
                     </Grid>
 
-                    <!-- 2B. System Prompt Editor -->
-                    <Border x:Name="TaskEditorView" Visibility="Collapsed" Style="{StaticResource CardStyle}" MaxWidth="820" HorizontalAlignment="Center" Width="820">
+                    <!-- 2B. System Prompt Editor (hosted in floating EditorDialogWindow) -->
+                    <Border x:Name="TaskEditorView" Visibility="Collapsed" Style="{StaticResource CardStyle}">
                         <Grid>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,16">
-                                <Button DockPanel.Dock="Left" Content="← 返回提示词列表" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToTasksClick"/>
-                                <TextBlock x:Name="TaskEditorTitle" DockPanel.Dock="Left" Text="新建任务提示词" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
-                            </DockPanel>
-
-                            <StackPanel Grid.Row="1" Margin="0,0,0,14">
+                            <StackPanel Grid.Row="0" Margin="0,0,0,14">
                                 <TextBlock Text="提示词名称" Foreground="{StaticResource TextSecondary}" FontSize="12.5" Margin="0,0,0,6"/>
                                 <TextBox x:Name="TaskNameBox"/>
                             </StackPanel>
 
-                            <TextBlock Grid.Row="2" Text="游戏 System Prompt（包含基础按键介绍、玩法攻略与默认目标，系统会自动补全 Lumine 2 动作输出规范）" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,6"/>
+                            <TextBlock Grid.Row="1" Text="游戏 System Prompt（包含基础按键介绍、玩法攻略与默认目标，系统会自动补全 Lumine 2 动作输出规范）" Foreground="{StaticResource TextSecondary}" FontSize="12" Margin="0,0,0,6"/>
 
-                            <TextBox x:Name="TaskGuideBox" Grid.Row="3" AcceptsReturn="True" TextWrapping="Wrap"
+                            <TextBox x:Name="TaskGuideBox" Grid.Row="2" AcceptsReturn="True" TextWrapping="Wrap"
                                      FontFamily="{StaticResource MonoFont}" FontSize="12.5"
                                      VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                                      Padding="10,8" Margin="0,0,0,14"/>
 
-                            <StackPanel Grid.Row="4" Orientation="Horizontal">
-                                <Button Content="保存并返回" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnSaveTaskClick"/>
+                            <StackPanel Grid.Row="3" Orientation="Horizontal">
+                                <Button Content="保存" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnSaveTaskClick"/>
                                 <Button Content="取消" Style="{StaticResource SecondaryButton}" Click="OnBackToTasksClick"/>
                             </StackPanel>
                         </Grid>
@@ -414,19 +409,16 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- Local Core Detail / Editor Sub-Page -->
+                    <!-- Local Core Detail / Editor (hosted in floating EditorDialogWindow) -->
                     <ScrollViewer x:Name="LocalCoreEditorView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                    <StackPanel MaxWidth="740" Width="740" HorizontalAlignment="Center" Margin="0,0,0,16">
-                        <DockPanel LastChildFill="False" Margin="0,0,0,14">
-                            <Button DockPanel.Dock="Left" Content="← 返回设置" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToSettingsClick"/>
-                            <TextBlock DockPanel.Dock="Left" Text="本机核心" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
-                            <Button DockPanel.Dock="Right" Content="刷新检测" Style="{StaticResource SecondaryButton}" Padding="10,5" FontSize="12" Click="OnPreflightClick"/>
-                        </DockPanel>
-
+                    <StackPanel Margin="0,0,4,4">
                         <!-- Local Component Status Strip -->
-                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14" Padding="16,14">
+                        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14" Padding="18,14">
                             <StackPanel>
-                                <TextBlock Text="核心组件状态" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                                    <TextBlock DockPanel.Dock="Left" Text="核心组件状态" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button DockPanel.Dock="Right" Content="刷新检测" Style="{StaticResource SecondaryButton}" Padding="10,4.5" FontSize="12" Click="OnPreflightClick"/>
+                                </DockPanel>
                                 <UniformGrid Columns="2" Rows="2">
                                     <Border Style="{StaticResource StatusTileStyle}" Margin="0,0,6,6">
                                         <StackPanel>
@@ -622,24 +614,21 @@
 
                         <StackPanel Orientation="Horizontal">
                             <Button x:Name="ApplyInferenceSettingsButton" Content="保存并应用" Style="{StaticResource PrimaryButton}" Margin="0,0,10,0" Click="OnApplyInferenceSettingsClick"/>
-                            <Button Content="返回" Style="{StaticResource SecondaryButton}" Click="OnBackToSettingsClick"/>
+                            <Button Content="关闭" Style="{StaticResource SecondaryButton}" Click="OnBackToSettingsClick"/>
                         </StackPanel>
                     </StackPanel>
                     </ScrollViewer>
 
-                    <!-- Add / Edit Server Sub-Page -->
+                    <!-- Add / Edit Server (hosted in floating EditorDialogWindow) -->
                     <ScrollViewer x:Name="ServerEditorView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                    <StackPanel MaxWidth="740" Width="740" HorizontalAlignment="Center" Margin="0,0,0,16">
-                        <DockPanel LastChildFill="False" Margin="0,0,0,14">
-                            <Button DockPanel.Dock="Left" Content="← 返回设置" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToSettingsClick"/>
-                            <TextBlock x:Name="ServerEditorTitle" DockPanel.Dock="Left" Text="添加服务器" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
-                            <Button x:Name="ServerRefreshStatusButton" DockPanel.Dock="Right" Content="刷新状态" Style="{StaticResource SecondaryButton}" Padding="10,5" FontSize="12" Click="OnServerRefreshStatusClick"/>
-                        </DockPanel>
-
+                    <StackPanel Margin="0,0,4,4">
                         <!-- Section 0: Remote Core Component Status -->
-                        <Border x:Name="ServerComponentsCard" Style="{StaticResource CardStyle}" Margin="0,0,0,14" Padding="16,14">
+                        <Border x:Name="ServerComponentsCard" Style="{StaticResource CardStyle}" Margin="0,0,0,14" Padding="18,14">
                             <StackPanel>
-                                <TextBlock Text="核心组件状态" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                                    <TextBlock DockPanel.Dock="Left" Text="核心组件状态" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button x:Name="ServerRefreshStatusButton" DockPanel.Dock="Right" Content="刷新状态" Style="{StaticResource SecondaryButton}" Padding="10,4.5" FontSize="12" Click="OnServerRefreshStatusClick"/>
+                                </DockPanel>
                                 <UniformGrid Columns="2" Rows="2">
                                     <Border Style="{StaticResource StatusTileStyle}" Margin="0,0,6,6">
                                         <StackPanel>
@@ -940,6 +929,10 @@
                 </Grid>
 
             </Grid>
+
+            <!-- Subtle backdrop dimmer while a floating editor window is open -->
+            <Border x:Name="ModalDimOverlay" Grid.RowSpan="2" Background="#220F172A"
+                    Visibility="Collapsed" IsHitTestVisible="False"/>
         </Grid>
     </Border>
 </Window>
