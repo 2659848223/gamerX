@@ -4,11 +4,7 @@
 
 - **开箱即用**：下载 Release 解压双击即可启动；已内置 VC++ 与 CUDA 12 运行时 DLL，本机 GPU 模式仅需 NVIDIA 显卡驱动，远程服务器模式本机零依赖。
 - **远端自动部署**：填入带 GPU 的 Linux 服务器 SSH 信息后，自动上传安装 `gamerXserver`、按远端显卡编译核心并完成连接配置（首次编译与模型下载耗时稍长）。
-- **后续规划**：面向自动化测试继续完善远端虚拟化托管模式（客户端已预留入口，敬请期待）。
-
-欢迎各位同好提交 PR 与建议；顺带一提，猫猫我不是故意压力你的。
-
-<img title="" src="docs/assets/cat.jpg" alt="摸摸猫猫" width="137" />
+- **后续规划**：继续调整程序，目前效果不算太好。
 
 ---
 
@@ -97,27 +93,6 @@ dotnet build app\GamerX.sln -c Release
 ```
 
 > 仓库已配置 GitHub Actions：推送至 `main` 自动执行双平台 CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)），推送 `v*` 标签自动构建含 CUDA 12.8 的便携版压缩包并发布 Release（[.github/workflows/release.yml](.github/workflows/release.yml)）。
-
----
-
-## 贡献者
-
-<table>
-  <tr>
-    <td align="center">
-      <a href="https://github.com/2659848223">
-        <img src="https://github.com/2659848223.png" width="76" alt="2659848223" /><br />
-        <sub><b>2659848223</b></sub>
-      </a><br />
-      <sub>发起人 · 架构与产品设计</sub>
-    </td>
-    <td align="center">
-      <img src="docs/assets/contributor-cat.png" width="76" alt="Gemini" /><br />
-      <sub><b>Gemini</b></sub><br />
-      <sub>AI 结对开发 · 引擎优化与工程实现</sub>
-    </td>
-  </tr>
-</table>
 
 ---
 
