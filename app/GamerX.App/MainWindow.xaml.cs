@@ -106,7 +106,6 @@ public partial class MainWindow : Window
     private string? _loadedModelFile;
     private bool _hudVisible;
     private bool _suppressModelComboEvent;
-    private bool _suppressDetailTaskEvent;
     private bool _isDownloading;
 
     private EditorDialogWindow? _activeModalDialog;
@@ -470,12 +469,7 @@ public partial class MainWindow : Window
             : Visibility.Collapsed;
         HudToggleButton.Visibility = game.RunMode == GameRunMode.Local ? Visibility.Visible : Visibility.Collapsed;
         DirectorInputBox.Text = game.PlayerInstruction;
-
-        _suppressDetailTaskEvent = true;
-        DetailTaskCombo.ItemsSource = null;
-        DetailTaskCombo.ItemsSource = _tasks;
-        DetailTaskCombo.SelectedItem = FindTask(game.TaskId) ?? _tasks.FirstOrDefault();
-        _suppressDetailTaskEvent = false;
+        ResetThoughtPanel();
 
         PreviewImage.Source = null;
         PreviewPlaceholder.Visibility = Visibility.Visible;
@@ -924,13 +918,28 @@ public partial class MainWindow : Window
         RenderGamesCards();
     }
 
-    private void OnDetailTaskChanged(object sender, SelectionChangedEventArgs e)
+    private void ResetThoughtPanel()
     {
-        if (_suppressDetailTaskEvent || _viewingGame == null) return;
-        if (DetailTaskCombo.SelectedItem is ActivityTask task)
+        ThoughtLogBox.Clear();
+        _lastLoggedThought = string.Empty;
+        _lastLoggedError = string.Empty;
+        SetExecutedCount(0);
+    }
+
+    private void SetExecutedCount(long count)
+    {
+        ExecutedCountText.Text = $"已执行 {count} 次";
+        if (count > 0)
         {
-            _viewingGame.TaskId = task.Id;
-            _store.SaveGame(_viewingGame);
+            ExecutedCountBadge.Background = (Brush)FindResource("AccentSoftBg");
+            ExecutedCountBadge.BorderBrush = (Brush)FindResource("AccentSoftBorder");
+            ExecutedCountText.Foreground = (Brush)FindResource("AccentSoftText");
+        }
+        else
+        {
+            ExecutedCountBadge.Background = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9));
+            ExecutedCountBadge.BorderBrush = (Brush)FindResource("BorderSubtle");
+            ExecutedCountText.Foreground = (Brush)FindResource("TextSecondary");
         }
     }
 
@@ -1048,8 +1057,9 @@ public partial class MainWindow : Window
                 AppendThought("[启动失败] 尚未连接到远程服务器，请返回重新打开或检查服务器配置。");
                 return;
             }
-            var rTask = DetailTaskCombo.SelectedItem as ActivityTask ?? FindTask(_viewingGame.TaskId);
+            var rTask = FindTask(_viewingGame.TaskId);
             string rPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, rTask, currentInstruction);
+            SetExecutedCount(0);
             await _remoteSession.StartAiAsync(rPrompt);
             DirectorInputBox.Clear();
             AppendThought($"[已启动远程托管] {_viewingGame.Name} · 目标「{(string.IsNullOrWhiteSpace(currentInstruction) ? rTask?.Name ?? "默认" : currentInstruction)}」");
@@ -1092,10 +1102,11 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                var sTask = DetailTaskCombo.SelectedItem as ActivityTask ?? FindTask(_viewingGame.TaskId);
+                var sTask = FindTask(_viewingGame.TaskId);
                 string sPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, sTask, currentInstruction);
 
                 _splitRunner?.Dispose();
+                SetExecutedCount(0);
                 var runner = new SplitModeRunner(
                     nativeUrl,
                     srv.Token,
@@ -1107,6 +1118,7 @@ public partial class MainWindow : Window
                 runner.FrameCaptured += OnRemoteFrameReceived;
                 runner.ThoughtReceived += t => Dispatcher.BeginInvoke(() => AppendThought(t));
                 runner.ErrorReceived += err => Dispatcher.BeginInvoke(() => AppendThought($"[推理异常] {err}"));
+                runner.ActionExecuted += cnt => Dispatcher.BeginInvoke(() => SetExecutedCount(cnt));
                 runner.InputTelemetry += (dx, dy, wheel, keys) => Dispatcher.BeginInvoke(() =>
                 {
                     MouseDeltaText.Text = $"鼠标 Δ({dx}, {dy}) · 滚轮 {wheel}";
@@ -1120,6 +1132,7 @@ public partial class MainWindow : Window
                 {
                     PauseButton.Content = "暂停";
                     PreviewHintText.Text = "远程服务器控制已停止。";
+                    ResetThoughtPanel();
                 });
 
                 if (!runner.TryStart(out var splitErr))
@@ -1224,10 +1237,11 @@ public partial class MainWindow : Window
                 engine.SetTargetProcess(procName);
             }
 
-            var selectedTask = DetailTaskCombo.SelectedItem as ActivityTask ?? FindTask(_viewingGame?.TaskId);
+            var selectedTask = FindTask(_viewingGame?.TaskId);
 
             string prompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, selectedTask, currentInstruction);
             engine.SetReasoningMode(true);
+            SetExecutedCount(0);
 
             if (engine.TryStartControl(prompt, out var startErr))
             {
@@ -1310,13 +1324,11 @@ public partial class MainWindow : Window
         if (_viewingGame?.RunMode == GameRunMode.Hosted && _remoteSession != null && _remoteSession.IsConnected)
         {
             await _remoteSession.StopAiAsync();
-            _lastLoggedThought = string.Empty;
-            _lastLoggedError = string.Empty;
+            ResetThoughtPanel();
             PauseButton.Content = "暂停";
             MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
             ActiveKeysPanel.Children.Clear();
             ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
-            AppendThought("[已停止] 远端 AI 托管已停止（实时画面保持连接，可继续手工操作 GUI）。");
             return;
         }
 
@@ -1324,14 +1336,14 @@ public partial class MainWindow : Window
         {
             _splitRunner.Dispose();
             _splitRunner = null;
+            ResetThoughtPanel();
             PauseButton.Content = "暂停";
             PreviewImage.Source = null;
             PreviewPlaceholder.Visibility = Visibility.Visible;
-            PreviewHintText.Text = "已停止远程服务器控制，输入提示词后点击「启动」可随时重新开始";
+            PreviewHintText.Text = "已停止远程服务器控制，输入指令后点击「启动」可随时重新开始";
             MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
             ActiveKeysPanel.Children.Clear();
             ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
-            AppendThought("[已停止] 远程服务器控制已结束，远端会话状态已重置。");
             return;
         }
 
@@ -1347,17 +1359,15 @@ public partial class MainWindow : Window
                 _engine.UnloadModel();
             });
             _loadedModelFile = null;
-            _lastLoggedThought = string.Empty;
-            _lastLoggedError = string.Empty;
             _lastPreviewSeq = 0;
+            ResetThoughtPanel();
             PauseButton.Content = "暂停";
             PreviewImage.Source = null;
             PreviewPlaceholder.Visibility = Visibility.Visible;
-            PreviewHintText.Text = "已停止托管，输入提示词后点击「启动」可随时重新开始";
+            PreviewHintText.Text = "已停止控制，输入指令后点击「启动」可随时重新开始";
             MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
             ActiveKeysPanel.Children.Clear();
             ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
-            AppendThought("[已停止] 控制已结束，模型与会话状态已清空。");
         }
         finally
         {
@@ -1422,18 +1432,16 @@ public partial class MainWindow : Window
         DirectorInputBox.Clear();
     }
 
-    private void OnClearThoughtsClick(object sender, RoutedEventArgs e)
-    {
-        ThoughtLogBox.Clear();
-        _lastLoggedThought = string.Empty;
-    }
-
     private void OnUiTick(object? sender, EventArgs e)
     {
         if (_viewingGame?.RunMode != GameRunMode.Local) return;
         if (_engine == null) return;
         var tel = _engine.GetTelemetry();
         var st = (ControlState)tel.State;
+        if (st == ControlState.Running || st == ControlState.Paused)
+        {
+            SetExecutedCount((long)_engine.GetExecutedCount());
+        }
 
         if (st == ControlState.Running &&
             _engine.TryGetPreviewBgra(_previewBuffer, PreviewWidth, PreviewHeight, out var seq) &&

@@ -196,6 +196,7 @@ bool ControlLoop::start(const std::string& system_prompt, std::string& error_out
         }
     }
 #endif
+    executed_chunks_.store(0, std::memory_order_release);
     state_.store(GX_STATE_RUNNING, std::memory_order_release);
     start_workers();
     refresh_hud();
@@ -220,6 +221,7 @@ bool ControlLoop::resume(std::string& error_out) {
         error_out = "Control loop is not paused";
         return false;
     }
+    executed_chunks_.store(0, std::memory_order_release);
     state_.store(GX_STATE_RUNNING, std::memory_order_release);
     start_workers();
     refresh_hud();
@@ -252,6 +254,7 @@ void ControlLoop::stop() {
         preview_seq_ = 0;
     }
     last_capture_ms_.store(0.0, std::memory_order_release);
+    executed_chunks_.store(0, std::memory_order_release);
     refresh_hud();
 }
 
@@ -618,8 +621,12 @@ void ControlLoop::playback_loop(uint64_t generation) {
                 }
             }
 
+            const bool is_first_slice = (slice_idx == 0);
             const auto& slice = local_chunk.slices[slice_idx++];
             input_.apply_slice(slice);
+            if (is_first_slice) {
+                executed_chunks_.fetch_add(1, std::memory_order_relaxed);
+            }
             {
                 std::lock_guard<std::mutex> lock(chunk_mu_);
                 last_played_slice_ = slice;

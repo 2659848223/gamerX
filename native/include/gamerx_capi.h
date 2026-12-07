@@ -156,6 +156,7 @@ GX_API int32_t gx_control_set_keymap(
 // foreground gating, and client-rect capture cropping. Pass NULL or "" to disable.
 GX_API int32_t gx_control_set_target_process(gx_engine* engine, const char* process_name);
 GX_API int32_t gx_control_set_reasoning_mode(gx_engine* engine, uint8_t reasoning_mode);
+GX_API uint64_t gx_control_get_executed_count(const gx_engine* engine);
 GX_API int32_t gx_engine_get_last_thought(const gx_engine* engine, char* buf, size_t buf_size);
 GX_API int32_t gx_engine_get_last_error(const gx_engine* engine, char* buf, size_t buf_size);
 GX_API int32_t gx_get_preview_bgra(

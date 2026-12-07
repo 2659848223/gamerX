@@ -39,6 +39,7 @@ public:
 
     gx_control_state state() const;
     gx_telemetry telemetry() const;
+    uint64_t executed_chunks() const { return executed_chunks_.load(std::memory_order_acquire); }
     std::string last_thought() const;
     std::string last_error() const;
 
@@ -72,6 +73,7 @@ private:
     std::atomic<double> last_capture_ms_{0.0};
     std::atomic<bool> target_focused_{true};
     std::atomic<bool> reasoning_mode_{true};
+    std::atomic<uint64_t> executed_chunks_{0};
     std::atomic<void*> target_hwnd_{nullptr};
 
     // Shared latest chunk between 5 Hz observer and 30 Hz playback thread.

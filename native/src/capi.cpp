@@ -318,6 +318,10 @@ int32_t gx_control_set_reasoning_mode(gx_engine* engine, uint8_t reasoning_mode)
     return 0;
 }
 
+uint64_t gx_control_get_executed_count(const gx_engine* engine) {
+    return engine ? engine->loop.executed_chunks() : 0;
+}
+
 int32_t gx_engine_get_last_thought(const gx_engine* engine, char* buf, size_t buf_size) {
     if (!engine || !buf || buf_size == 0) {
         return -1;

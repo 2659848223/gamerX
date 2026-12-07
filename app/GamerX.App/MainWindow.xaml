@@ -128,14 +128,8 @@
                             </StackPanel>
 
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="任务提示词" FontSize="12.5" Foreground="{StaticResource TextSecondary}"
-                                           VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <ComboBox x:Name="DetailTaskCombo" Width="200" Height="32" Padding="8,5"
-                                          FontSize="12" Background="#FFFFFF" Foreground="{StaticResource TextPrimary}"
-                                          BorderBrush="{StaticResource BorderStrong}" Margin="0,0,8,0"
-                                          SelectionChanged="OnDetailTaskChanged"/>
                                 <Button x:Name="DetailLaunchGameButton" Content="启动游戏" Style="{StaticResource SecondaryButton}"
-                                        Padding="11,5" FontSize="12" Click="OnDetailLaunchGameClick"/>
+                                        Padding="12,6" FontSize="12" Click="OnDetailLaunchGameClick"/>
                             </StackPanel>
                         </DockPanel>
 
@@ -234,8 +228,14 @@
                                             <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
-                                            <TextBlock Text="模型心理活动" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" DockPanel.Dock="Left"/>
-                                            <Button Content="清空" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" DockPanel.Dock="Right" Click="OnClearThoughtsClick"/>
+                                            <TextBlock Text="思考" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                                            <Border x:Name="ExecutedCountBadge" DockPanel.Dock="Right"
+                                                    Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
+                                                    CornerRadius="6" Padding="8,2.5" VerticalAlignment="Center"
+                                                    ToolTip="本次运行中模型完成推理并实际执行的动作次数">
+                                                <TextBlock x:Name="ExecutedCountText" Text="已执行 0 次" FontSize="11.5"
+                                                           FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}"/>
+                                            </Border>
                                         </DockPanel>
                                         <TextBox x:Name="ThoughtLogBox" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap"
                                                  VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"

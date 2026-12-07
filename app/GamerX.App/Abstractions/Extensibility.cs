@@ -30,6 +30,7 @@ public interface IGameControlEngine : IDisposable
     void InjectDirector(string instruction);
     string GetLastThought();
     string GetLastError();
+    ulong GetExecutedCount() => 0;
     bool TryGetPreviewBgra(byte[] outBgra, uint width, uint height, out ulong frameSeq);
 }
 

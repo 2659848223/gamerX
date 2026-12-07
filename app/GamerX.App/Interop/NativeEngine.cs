@@ -212,6 +212,9 @@ internal static class NativeMethods
         byte reasoningMode);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern ulong gx_control_get_executed_count(nint engine);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern int gx_engine_get_last_thought(nint engine, byte[] buf, nuint bufSize);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
@@ -447,6 +450,12 @@ public sealed class NativeEngine : IGameControlEngine
     public void SetReasoningMode(bool reasoningMode)
     {
         NativeMethods.gx_control_set_reasoning_mode(_handle, reasoningMode ? (byte)1 : (byte)0);
+    }
+
+    public ulong GetExecutedCount()
+    {
+        try { return NativeMethods.gx_control_get_executed_count(_handle); }
+        catch (EntryPointNotFoundException) { return 0; }
     }
 
     public bool TryStartControl(string systemPrompt, out string error)

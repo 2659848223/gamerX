@@ -447,6 +447,7 @@ public sealed class SplitModeRunner : IDisposable
 
     private List<InferSliceDto> _activeChunk = new();
     private long _activeChunkSeq;
+    private long _executedCount;
     private HashSet<string> _heldKeys = new(StringComparer.OrdinalIgnoreCase);
 
     public bool IsRunning => _state == 1;
@@ -456,6 +457,7 @@ public sealed class SplitModeRunner : IDisposable
     public event Action<string>? ThoughtReceived;
     public event Action<string>? ErrorReceived;
     public event Action<int, int, int, string[]>? InputTelemetry;
+    public event Action<long>? ActionExecuted;
     public event Action? Stopped;
 
     public SplitModeRunner(
@@ -495,6 +497,7 @@ public sealed class SplitModeRunner : IDisposable
         Thread.Sleep(150);
 
         _cts = new CancellationTokenSource();
+        Interlocked.Exchange(ref _executedCount, 0);
         _state = 1;
         _observeTask = Task.Run(() => ObserveLoopAsync(hwnd, _cts.Token));
         _playbackTask = Task.Run(() => PlaybackLoopAsync(hwnd, _cts.Token));
@@ -796,8 +799,13 @@ public sealed class SplitModeRunner : IDisposable
                             continue;
                     }
 
+                    bool isFirstSlice = idx == 0;
                     var sl = local[idx++];
                     ApplySlice(sl);
+                    if (isFirstSlice)
+                    {
+                        ActionExecuted?.Invoke(Interlocked.Increment(ref _executedCount));
+                    }
                     if (idx >= local.Count)
                     {
                         holdingGrace = true;
