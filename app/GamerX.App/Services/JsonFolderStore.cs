@@ -37,6 +37,34 @@ public sealed class CoreConfig
 
     [JsonPropertyName("top_p")]
     public float TopP { get; set; } = 0.95f;
+
+    // Floating Overlay HUD preferences
+    [JsonPropertyName("hud_opacity")]
+    public double HudOpacity { get; set; } = 0.86;
+
+    [JsonPropertyName("hud_scale")]
+    public double HudScale { get; set; } = 1.0;
+
+    [JsonPropertyName("hud_anchor")]
+    public string HudAnchor { get; set; } = "TopLeft"; // TopLeft | TopRight | BottomLeft | BottomRight
+
+    [JsonPropertyName("hud_offset_x")]
+    public int HudOffsetX { get; set; } = 24;
+
+    [JsonPropertyName("hud_offset_y")]
+    public int HudOffsetY { get; set; } = 24;
+
+    [JsonPropertyName("hud_show_thought")]
+    public bool HudShowThought { get; set; } = true;
+
+    [JsonPropertyName("hud_show_actions")]
+    public bool HudShowActions { get; set; } = true;
+
+    [JsonPropertyName("hud_show_mouse_radar")]
+    public bool HudShowMouseRadar { get; set; } = true;
+
+    [JsonPropertyName("hud_show_stats")]
+    public bool HudShowStats { get; set; } = true;
 }
 
 /// <summary>

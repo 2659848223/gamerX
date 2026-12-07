@@ -109,7 +109,7 @@
                         </Grid>
                     </Grid>
 
-                    <!-- 1B. Game Live Control View (Player View: just enter prompt & Start!) -->
+                    <!-- 1B. Game Live Control View (Full-screen live preview + top control bar) -->
                     <Grid x:Name="GameDetailView" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -118,126 +118,52 @@
 
                         <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,12">
                             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Content="← 返回游戏管理" Style="{StaticResource SecondaryButton}" Padding="10,5" Click="OnBackToGamesClick"/>
+                                <Button Content="← 返回游戏管理" Style="{StaticResource SecondaryButton}" Padding="10,6" Click="OnBackToGamesClick"/>
                                 <TextBlock x:Name="DetailGameNameText" Text="游戏名称" FontSize="15.5" FontWeight="SemiBold"
                                            VerticalAlignment="Center" Margin="14,0,8,0"/>
                                 <Border Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
-                                        CornerRadius="5" Padding="8,2" VerticalAlignment="Center">
+                                        CornerRadius="6" Padding="8,2.5" VerticalAlignment="Center" Margin="0,0,10,0">
                                     <TextBlock x:Name="DetailGameModeText" Text="本地" FontSize="11.5" Foreground="{StaticResource TextSecondary}"/>
                                 </Border>
+                                <TextBlock x:Name="HomeModelBadge" Text="未选模型" FontSize="11.5" FontFamily="{StaticResource MonoFont}"
+                                           Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" MaxWidth="210"/>
+                            </StackPanel>
+
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="StartButton" Content="启动" Style="{StaticResource SuccessButton}" Padding="16,6.5" Margin="0,0,7,0" Click="OnStartControlClick"/>
+                                <Button x:Name="PauseButton" Content="暂停" Style="{StaticResource SecondaryButton}" Padding="13,6.5" Margin="0,0,7,0" Click="OnPauseResumeClick"/>
+                                <Button x:Name="StopButton" Content="停止" Style="{StaticResource SecondaryButton}" Padding="13,6.5" Margin="0,0,12,0" Click="OnStopControlClick"/>
+                                <Border Width="1" Height="20" Background="{StaticResource BorderSubtle}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                <Button x:Name="MonitorPopupButton" Content="思考与操作" Style="{StaticResource SecondaryButton}" Padding="12,6.5" Margin="0,0,7,0" Click="OnToggleMonitorPopupClick"/>
+                                <Button x:Name="HudToggleButton" Content="悬浮 HUD" Style="{StaticResource SecondaryButton}" Padding="12,6.5" Click="OnToggleHudClick"/>
                             </StackPanel>
                         </DockPanel>
 
-                        <Grid Grid.Row="1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="14"/>
-                                <ColumnDefinition Width="330"/>
-                            </Grid.ColumnDefinitions>
-
-                            <!-- Left: Live Game Screen + Model Actions -->
-                            <Grid Grid.Column="0">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*"/>
-                                    <RowDefinition Height="12"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-
-                                <Border x:Name="PreviewSurface" Grid.Row="0" Style="{StaticResource CardStyle}" Padding="0" ClipToBounds="True" Background="#0B1120"
-                                        BorderBrush="#1E293B"
-                                        Focusable="True"
-                                        MouseMove="OnPreviewMouseMove"
-                                        MouseDown="OnPreviewMouseDown"
-                                        MouseUp="OnPreviewMouseUp"
-                                        MouseWheel="OnPreviewMouseWheel"
-                                        PreviewKeyDown="OnPreviewKeyDown"
-                                        PreviewKeyUp="OnPreviewKeyUp">
-                                    <Grid>
-                                        <Image x:Name="PreviewImage" Stretch="Uniform"/>
-                                        <StackPanel x:Name="PreviewPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                                            <Border Width="52" Height="52" CornerRadius="14" Background="#162033" BorderBrush="#26344C" BorderThickness="1"
-                                                    HorizontalAlignment="Center" Margin="0,0,0,14">
-                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7F4;" FontSize="22" Foreground="#60A5FA"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                            <TextBlock Text="实时画面" FontSize="16" FontWeight="SemiBold" Foreground="#E2E8F0" HorizontalAlignment="Center"/>
-                                            <TextBlock x:Name="PreviewHintText" Text="点击右侧「启动」，画面将在此实时显示"
-                                                       FontSize="12.5" Foreground="#94A3B8" Margin="0,6,0,0" HorizontalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="16,12">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="模型操作" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                                        <WrapPanel x:Name="ActiveKeysPanel" Grid.Column="1" VerticalAlignment="Center">
-                                            <Border Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="10,4">
-                                                <TextBlock Text="空闲" FontSize="12" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextMuted}"/>
-                                            </Border>
-                                        </WrapPanel>
-                                        <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
-                                                CornerRadius="6" Padding="10,4" Margin="12,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock x:Name="MouseDeltaText" Text="鼠标 Δ(0, 0) · 滚轮 0"
-                                                       FontSize="12" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}"/>
-                                        </Border>
-                                    </Grid>
-                                </Border>
+                        <!-- Full-Area Live Game Preview -->
+                        <Border x:Name="PreviewSurface" Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0" ClipToBounds="True" Background="#0B1120"
+                                BorderBrush="#1E293B"
+                                Focusable="True"
+                                MouseMove="OnPreviewMouseMove"
+                                MouseDown="OnPreviewMouseDown"
+                                MouseUp="OnPreviewMouseUp"
+                                MouseWheel="OnPreviewMouseWheel"
+                                PreviewKeyDown="OnPreviewKeyDown"
+                                PreviewKeyUp="OnPreviewKeyUp">
+                            <Grid>
+                                <Image x:Name="PreviewImage" Stretch="Uniform"/>
+                                <StackPanel x:Name="PreviewPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <Border Width="56" Height="56" CornerRadius="15" Background="#162033" BorderBrush="#26344C" BorderThickness="1"
+                                            HorizontalAlignment="Center" Margin="0,0,0,14">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7F4;" FontSize="24" Foreground="#60A5FA"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="实时画面" FontSize="16.5" FontWeight="SemiBold" Foreground="#E2E8F0" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="PreviewHintText" Text="点击上方「启动」，画面将在此全屏显示"
+                                               FontSize="12.5" Foreground="#94A3B8" Margin="0,6,0,0" HorizontalAlignment="Center"/>
+                                </StackPanel>
                             </Grid>
-
-                            <!-- Right: Player Prompt + Controls + Thought Stream -->
-                            <Grid Grid.Column="2">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="12"/>
-                                    <RowDefinition Height="*"/>
-                                </Grid.RowDefinitions>
-
-                                <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="14">
-                                    <StackPanel>
-                                        <UniformGrid Columns="3" Margin="0,0,0,8">
-                                            <Button x:Name="StartButton" Content="启动" Style="{StaticResource SuccessButton}" Margin="0,0,6,0" Click="OnStartControlClick"/>
-                                            <Button x:Name="PauseButton" Content="暂停" Style="{StaticResource SecondaryButton}" Margin="3,0,3,0" Click="OnPauseResumeClick"/>
-                                            <Button x:Name="StopButton" Content="停止" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Click="OnStopControlClick"/>
-                                        </UniformGrid>
-
-                                        <DockPanel>
-                                            <Button x:Name="HudToggleButton" Content="开启悬浮 HUD" Style="{StaticResource SecondaryButton}"
-                                                    Padding="10,5" FontSize="12" DockPanel.Dock="Right" Click="OnToggleHudClick"/>
-                                            <TextBlock x:Name="HomeModelBadge" Text="未选模型" FontSize="11.5" FontFamily="{StaticResource MonoFont}"
-                                                       Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="14">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="*"/>
-                                        </Grid.RowDefinitions>
-                                        <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
-                                            <TextBlock Text="思考" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" DockPanel.Dock="Left"/>
-                                            <Border x:Name="ExecutedCountBadge" DockPanel.Dock="Right"
-                                                    Background="#F1F5F9" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1"
-                                                    CornerRadius="6" Padding="8,2.5" VerticalAlignment="Center"
-                                                    ToolTip="本次运行中模型完成推理并实际执行的动作次数">
-                                                <TextBlock x:Name="ExecutedCountText" Text="已执行 0 次" FontSize="11.5"
-                                                           FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource TextSecondary}"/>
-                                            </Border>
-                                        </DockPanel>
-                                        <TextBox x:Name="ThoughtLogBox" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap"
-                                                 VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
-                                                 Background="#F8FAFC" Foreground="#1E293B" FontSize="12.5" Padding="10"/>
-                                    </Grid>
-                                </Border>
-                            </Grid>
-                        </Grid>
+                        </Border>
                     </Grid>
 
                     <!-- 1C. Game Settings Editor View (hosted in floating EditorDialogWindow) -->
@@ -394,6 +320,86 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <StackPanel x:Name="ServersCardsPanel"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Section 2: 悬浮 HUD 设置 -->
+                            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,14">
+                                        <StackPanel DockPanel.Dock="Left">
+                                            <TextBlock Text="悬浮 HUD" FontSize="15" FontWeight="SemiBold"/>
+                                            <TextBlock Text="游戏画面顶层透明叠加层（点击穿透不抢焦点），可实时显示心理活动、按键演示与鼠标轨迹绘图" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <Button x:Name="HudPreviewButton" DockPanel.Dock="Right" Content="预览 HUD" Style="{StaticResource SecondaryButton}"
+                                                VerticalAlignment="Center" Click="OnToggleHudClick"/>
+                                    </DockPanel>
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="20"/>
+                                            <ColumnDefinition Width="64"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="48"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="停靠位置" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <ComboBox x:Name="HudAnchorCombo" Grid.Column="1" Height="34" SelectionChanged="OnHudSettingChanged">
+                                            <ComboBoxItem Content="左上角" Tag="TopLeft"/>
+                                            <ComboBoxItem Content="右上角" Tag="TopRight"/>
+                                            <ComboBoxItem Content="左下角" Tag="BottomLeft"/>
+                                            <ComboBoxItem Content="右下角" Tag="BottomRight"/>
+                                        </ComboBox>
+                                        <TextBlock Grid.Column="3" Text="透明度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <Slider x:Name="HudOpacitySlider" Grid.Column="4" Minimum="0.2" Maximum="1.0" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                                Value="0.86" VerticalAlignment="Center" ValueChanged="OnHudSettingChanged"/>
+                                        <TextBlock x:Name="HudOpacityValueText" Grid.Column="5" Text="86%" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="44"/>
+                                            <ColumnDefinition Width="16"/>
+                                            <ColumnDefinition Width="52"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="40"/>
+                                            <ColumnDefinition Width="16"/>
+                                            <ColumnDefinition Width="52"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="40"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="整体大小" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <Slider x:Name="HudScaleSlider" Grid.Column="1" Minimum="0.6" Maximum="1.6" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                                Value="1.0" VerticalAlignment="Center" ValueChanged="OnHudSettingChanged"/>
+                                        <TextBlock x:Name="HudScaleValueText" Grid.Column="2" Text="1.00x" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+
+                                        <TextBlock Grid.Column="4" Text="X 边距" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <Slider x:Name="HudOffsetXSlider" Grid.Column="5" Minimum="0" Maximum="600" TickFrequency="4" IsSnapToTickEnabled="True"
+                                                Value="24" VerticalAlignment="Center" ValueChanged="OnHudSettingChanged"/>
+                                        <TextBlock x:Name="HudOffsetXValueText" Grid.Column="6" Text="24" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+
+                                        <TextBlock Grid.Column="8" Text="Y 边距" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <Slider x:Name="HudOffsetYSlider" Grid.Column="9" Minimum="0" Maximum="400" TickFrequency="4" IsSnapToTickEnabled="True"
+                                                Value="24" VerticalAlignment="Center" ValueChanged="OnHudSettingChanged"/>
+                                        <TextBlock x:Name="HudOffsetYValueText" Grid.Column="10" Text="24" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                    </Grid>
+
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="显示内容" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,18,0"/>
+                                            <CheckBox x:Name="HudShowThoughtCheck" Content="心理活动（思考）" IsChecked="True" Margin="0,0,20,0" Checked="OnHudSettingChanged" Unchecked="OnHudSettingChanged"/>
+                                            <CheckBox x:Name="HudShowActionsCheck" Content="按键演示" IsChecked="True" Margin="0,0,20,0" Checked="OnHudSettingChanged" Unchecked="OnHudSettingChanged"/>
+                                            <CheckBox x:Name="HudShowRadarCheck" Content="鼠标轨迹绘图" IsChecked="True" Margin="0,0,20,0" Checked="OnHudSettingChanged" Unchecked="OnHudSettingChanged"/>
+                                            <CheckBox x:Name="HudShowStatsCheck" Content="执行统计" IsChecked="True" Checked="OnHudSettingChanged" Unchecked="OnHudSettingChanged"/>
+                                        </WrapPanel>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

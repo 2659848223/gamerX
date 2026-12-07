@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -109,6 +110,18 @@ public partial class MainWindow : Window
     private bool _isDownloading;
 
     private EditorDialogWindow? _activeModalDialog;
+    private MonitorPopupWindow? _monitorPopup;
+    private OverlayHudWindow? _overlayHud;
+    private readonly StringBuilder _thoughtBuffer = new();
+    private string _lastDisplayThought = string.Empty;
+    private long _executedCount;
+    private int _lastDx;
+    private int _lastDy;
+    private int _lastWheel;
+    private string[] _lastKeys = Array.Empty<string>();
+    private string _hudStatusLabel = "gamerX · 待机";
+    private Color _hudStatusColor = Color.FromRgb(0x94, 0xA3, 0xB8);
+    private bool _suppressHudEvents;
     private CancellationTokenSource? _startCts;
 
     private void ShowEditorDialog(Panel homePanel, FrameworkElement view, string title, double width, double height, Action? onClosed = null)
@@ -156,6 +169,8 @@ public partial class MainWindow : Window
         {
             _uiTimer.Stop();
             _downloadCts?.Cancel();
+            try { _monitorPopup?.Close(); } catch { }
+            try { _overlayHud?.Close(); } catch { }
             _splitRunner?.Dispose();
             _remoteSession?.Dispose();
             _bootstrap.Dispose();
@@ -244,6 +259,7 @@ public partial class MainWindow : Window
         _modelLib = new ModelLibraryService(installModelDir, _store);
         RepoUrlBox.Text = _modelLib.Core.RepoUrl;
         LoadInferenceSettingsToUi();
+        LoadHudSettingsToUi();
 
         _games = _store.LoadGames();
         _tasks = _store.LoadTasks();
@@ -272,6 +288,75 @@ public partial class MainWindow : Window
         SelectComboByTag(NUbatchCombo, ub, 1);
         string gpuTag = core.GpuLayers == 0 ? "0" : "99";
         SelectComboByTag(LocalGpuModeCombo, gpuTag, 0);
+    }
+
+    private void LoadHudSettingsToUi()
+    {
+        _suppressHudEvents = true;
+        try
+        {
+            var core = _modelLib.Core;
+            string anchor = string.IsNullOrWhiteSpace(core.HudAnchor) ? "TopLeft" : core.HudAnchor;
+            SelectComboByTag(HudAnchorCombo, anchor, 0);
+
+            HudOpacitySlider.Value = Math.Clamp(core.HudOpacity, 0.2, 1.0);
+            HudScaleSlider.Value = Math.Clamp(core.HudScale, 0.6, 1.6);
+            HudOffsetXSlider.Value = Math.Clamp(core.HudOffsetX, 0, 600);
+            HudOffsetYSlider.Value = Math.Clamp(core.HudOffsetY, 0, 400);
+
+            HudShowThoughtCheck.IsChecked = core.HudShowThought;
+            HudShowActionsCheck.IsChecked = core.HudShowActions;
+            HudShowRadarCheck.IsChecked = core.HudShowMouseRadar;
+            HudShowStatsCheck.IsChecked = core.HudShowStats;
+
+            UpdateHudValueLabels();
+            UpdateHudToggleLabels();
+        }
+        finally
+        {
+            _suppressHudEvents = false;
+        }
+    }
+
+    private void UpdateHudValueLabels()
+    {
+        HudOpacityValueText.Text = $"{Math.Round(HudOpacitySlider.Value * 100):0}%";
+        HudScaleValueText.Text = $"{HudScaleSlider.Value:0.00}x";
+        HudOffsetXValueText.Text = $"{Math.Round(HudOffsetXSlider.Value):0}";
+        HudOffsetYValueText.Text = $"{Math.Round(HudOffsetYSlider.Value):0}";
+    }
+
+    private void UpdateHudToggleLabels()
+    {
+        if (HudToggleButton != null)
+            HudToggleButton.Content = _hudVisible ? "关闭 HUD" : "悬浮 HUD";
+        if (HudPreviewButton != null)
+            HudPreviewButton.Content = _hudVisible ? "关闭预览" : "预览 HUD";
+    }
+
+    private void OnHudSettingChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressHudEvents || _modelLib == null || HudOpacitySlider == null ||
+            HudScaleSlider == null || HudOffsetXSlider == null || HudOffsetYSlider == null ||
+            HudAnchorCombo == null || HudShowThoughtCheck == null || HudShowActionsCheck == null ||
+            HudShowRadarCheck == null || HudShowStatsCheck == null)
+            return;
+
+        UpdateHudValueLabels();
+
+        var core = _modelLib.Core;
+        core.HudAnchor = (HudAnchorCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "TopLeft";
+        core.HudOpacity = Math.Round(HudOpacitySlider.Value, 2);
+        core.HudScale = Math.Round(HudScaleSlider.Value, 2);
+        core.HudOffsetX = (int)Math.Round(HudOffsetXSlider.Value);
+        core.HudOffsetY = (int)Math.Round(HudOffsetYSlider.Value);
+        core.HudShowThought = HudShowThoughtCheck.IsChecked == true;
+        core.HudShowActions = HudShowActionsCheck.IsChecked == true;
+        core.HudShowMouseRadar = HudShowRadarCheck.IsChecked == true;
+        core.HudShowStats = HudShowStatsCheck.IsChecked == true;
+
+        _modelLib.SaveCore();
+        _overlayHud?.ApplyConfig(core);
     }
 
     private static readonly int[] ContextPresets = [16384, 32768, 65536, 131072];
@@ -439,6 +524,8 @@ public partial class MainWindow : Window
             return;
         }
         DisconnectRemoteSession();
+        _viewingGame = null;
+        SetHudStatus("gamerX · 待机", Color.FromRgb(0x94, 0xA3, 0xB8));
         GamesListView.Visibility = Visibility.Visible;
         GameDetailView.Visibility = Visibility.Collapsed;
         GameEditorView.Visibility = Visibility.Collapsed;
@@ -498,8 +585,11 @@ public partial class MainWindow : Window
         _viewingGame = game;
         DetailGameNameText.Text = game.Name;
         DetailGameModeText.Text = GetRunLocationLabel(game);
-        HudToggleButton.Visibility = game.RunMode == GameRunMode.Local ? Visibility.Visible : Visibility.Collapsed;
+        HudToggleButton.Visibility = Visibility.Visible;
+        if (_monitorPopup != null && _monitorPopup.IsVisible)
+            _monitorPopup.Title = $"思考与操作 · {game.Name}";
         ResetThoughtPanel();
+        SetHudStatus($"{game.Name} · 待机", Color.FromRgb(0x94, 0xA3, 0xB8));
 
         PreviewImage.Source = null;
         PreviewPlaceholder.Visibility = Visibility.Visible;
@@ -596,12 +686,7 @@ public partial class MainWindow : Window
                 _lastLoggedError = error;
                 AppendThought($"[远端异常] {error}");
             }
-            MouseDeltaText.Text = $"鼠标 Δ({dx}, {dy}) · 滚轮 {wheel}";
-            ActiveKeysPanel.Children.Clear();
-            if (keys.Length == 0)
-                ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
-            else
-                foreach (var k in keys) ActiveKeysPanel.Children.Add(MakeKeyCap(k, active: true));
+            UpdateLiveTelemetry(dx, dy, wheel, keys);
         });
     }
 
@@ -950,27 +1035,40 @@ public partial class MainWindow : Window
 
     private void ResetThoughtPanel()
     {
-        ThoughtLogBox.Clear();
+        _thoughtBuffer.Clear();
         _lastLoggedThought = string.Empty;
         _lastLoggedError = string.Empty;
+        _lastDisplayThought = string.Empty;
+        _monitorPopup?.ClearThoughts();
         SetExecutedCount(0);
+        UpdateLiveTelemetry(0, 0, 0, Array.Empty<string>());
+        _overlayHud?.ResetState(_viewingGame?.Name);
+        _hudStatusLabel = string.IsNullOrWhiteSpace(_viewingGame?.Name) ? "gamerX · 待机" : $"{_viewingGame.Name} · 待机";
+        _hudStatusColor = Color.FromRgb(0x94, 0xA3, 0xB8);
     }
 
     private void SetExecutedCount(long count)
     {
-        ExecutedCountText.Text = $"已执行 {count} 次";
-        if (count > 0)
-        {
-            ExecutedCountBadge.Background = (Brush)FindResource("AccentSoftBg");
-            ExecutedCountBadge.BorderBrush = (Brush)FindResource("AccentSoftBorder");
-            ExecutedCountText.Foreground = (Brush)FindResource("AccentSoftText");
-        }
-        else
-        {
-            ExecutedCountBadge.Background = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9));
-            ExecutedCountBadge.BorderBrush = (Brush)FindResource("BorderSubtle");
-            ExecutedCountText.Foreground = (Brush)FindResource("TextSecondary");
-        }
+        _executedCount = count;
+        _monitorPopup?.SetExecutedCount(count);
+        _overlayHud?.SetExecutedCount(count);
+    }
+
+    private void SetHudStatus(string label, Color color)
+    {
+        _hudStatusLabel = label;
+        _hudStatusColor = color;
+        _overlayHud?.SetStatus(label, color);
+    }
+
+    private void UpdateLiveTelemetry(int dx, int dy, int wheel, string[] keys)
+    {
+        _lastDx = dx;
+        _lastDy = dy;
+        _lastWheel = wheel;
+        _lastKeys = keys ?? Array.Empty<string>();
+        _monitorPopup?.UpdateTelemetry(_lastDx, _lastDy, _lastWheel, _lastKeys);
+        _overlayHud?.UpdateTelemetry(_lastDx, _lastDy, _lastWheel, _lastKeys);
     }
 
     private async Task<(bool Ok, string? ResolvedExe, string? Error)> EnsureGameRunningAsync(GameProfile game, CancellationToken ct)
@@ -1113,6 +1211,7 @@ public partial class MainWindow : Window
             string rPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, rTask, currentInstruction);
             SetExecutedCount(0);
             await _remoteSession.StartAiAsync(rPrompt);
+            SetHudStatus($"{_viewingGame.Name} · 运行中", Color.FromRgb(0x10, 0xB9, 0x81));
             AppendThought($"[已启动远程托管] {_viewingGame.Name} · 任务「{rTask?.Name ?? "默认"}」");
             return;
         }
@@ -1178,12 +1277,7 @@ public partial class MainWindow : Window
                 runner.ActionExecuted += cnt => Dispatcher.BeginInvoke(() => SetExecutedCount(cnt));
                 runner.InputTelemetry += (dx, dy, wheel, keys) => Dispatcher.BeginInvoke(() =>
                 {
-                    MouseDeltaText.Text = $"鼠标 Δ({dx}, {dy}) · 滚轮 {wheel}";
-                    ActiveKeysPanel.Children.Clear();
-                    if (keys.Length == 0)
-                        ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
-                    else
-                        foreach (var k in keys) ActiveKeysPanel.Children.Add(MakeKeyCap(k, active: true));
+                    UpdateLiveTelemetry(dx, dy, wheel, keys);
                 });
                 runner.Stopped += () => Dispatcher.BeginInvoke(() =>
                 {
@@ -1201,6 +1295,7 @@ public partial class MainWindow : Window
 
                 _splitRunner = runner;
                 PauseButton.Content = "暂停";
+                SetHudStatus($"{_viewingGame.Name} · 运行中", Color.FromRgb(0x10, 0xB9, 0x81));
                 AppendThought($"[已启动远程服务器] 本地游戏 {_viewingGame.Name} ↔ {srv.Name} ({info.CoreVersion})");
             }
             catch (OperationCanceledException)
@@ -1313,6 +1408,7 @@ public partial class MainWindow : Window
 
             if (engine.TryStartControl(prompt, out var startErr))
             {
+                SetHudStatus($"{_viewingGame?.Name ?? "游戏"} · 运行中", Color.FromRgb(0x10, 0xB9, 0x81));
                 AppendThought($"[已启动] {_viewingGame?.Name ?? "游戏"} · 任务「{selectedTask?.Name ?? "默认"}」");
             }
             else
@@ -1338,12 +1434,14 @@ public partial class MainWindow : Window
             {
                 await _remoteSession.PauseAiAsync();
                 PauseButton.Content = "继续";
+                SetHudStatus($"{_viewingGame.Name} · 已暂停", Color.FromRgb(0xF5, 0x9E, 0x0B));
                 AppendThought("[已暂停] 远端托管已暂停并释放全部按键。");
             }
             else if (_remoteAiState == 2)
             {
                 await _remoteSession.ResumeAiAsync();
                 PauseButton.Content = "暂停";
+                SetHudStatus($"{_viewingGame.Name} · 运行中", Color.FromRgb(0x10, 0xB9, 0x81));
                 AppendThought("[已恢复] 远端托管继续执行。");
             }
             return;
@@ -1355,12 +1453,14 @@ public partial class MainWindow : Window
             {
                 _splitRunner.Pause();
                 PauseButton.Content = "继续";
+                SetHudStatus($"{_viewingGame.Name} · 已暂停", Color.FromRgb(0xF5, 0x9E, 0x0B));
                 AppendThought("[已暂停] 远程服务器控制已暂停并释放全部按键。");
             }
             else if (_splitRunner.IsPaused)
             {
                 _splitRunner.Resume();
                 PauseButton.Content = "暂停";
+                SetHudStatus($"{_viewingGame.Name} · 运行中", Color.FromRgb(0x10, 0xB9, 0x81));
                 AppendThought("[已恢复] 远程服务器控制继续执行。");
             }
             return;
@@ -1374,6 +1474,7 @@ public partial class MainWindow : Window
             {
                 await Task.Run(() => _engine.PauseControl());
                 PauseButton.Content = "继续";
+                SetHudStatus($"{_viewingGame?.Name ?? "游戏"} · 已暂停", Color.FromRgb(0xF5, 0x9E, 0x0B));
                 AppendThought("[已暂停] 已释放全部按键。");
             }
             finally
@@ -1386,6 +1487,7 @@ public partial class MainWindow : Window
             if (_engine.TryResumeControl(out var err))
             {
                 PauseButton.Content = "暂停";
+                SetHudStatus($"{_viewingGame?.Name ?? "游戏"} · 运行中", Color.FromRgb(0x10, 0xB9, 0x81));
                 AppendThought("[已恢复] 继续执行托管。");
             }
             else AppendThought($"[恢复失败] {err}");
@@ -1400,9 +1502,6 @@ public partial class MainWindow : Window
             await _remoteSession.StopAiAsync();
             ResetThoughtPanel();
             PauseButton.Content = "暂停";
-            MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
-            ActiveKeysPanel.Children.Clear();
-            ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
             return;
         }
 
@@ -1422,9 +1521,6 @@ public partial class MainWindow : Window
                 PreviewImage.Source = null;
                 PreviewPlaceholder.Visibility = Visibility.Visible;
                 PreviewHintText.Text = "已停止远程服务器控制，点击「启动」可随时重新开始";
-                MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
-                ActiveKeysPanel.Children.Clear();
-                ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
             }
             finally
             {
@@ -1453,9 +1549,6 @@ public partial class MainWindow : Window
             PreviewImage.Source = null;
             PreviewPlaceholder.Visibility = Visibility.Visible;
             PreviewHintText.Text = "已停止控制，点击「启动」可随时重新开始";
-            MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
-            ActiveKeysPanel.Children.Clear();
-            ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
             UpdateLocalComponentsUi();
             RenderServersCards();
         }
@@ -1467,12 +1560,70 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnToggleMonitorPopupClick(object sender, RoutedEventArgs e)
+    {
+        if (_monitorPopup != null && _monitorPopup.IsVisible)
+        {
+            _monitorPopup.Close();
+            return;
+        }
+
+        var popup = new MonitorPopupWindow
+        {
+            Owner = this,
+            Title = _viewingGame != null ? $"思考与操作 · {_viewingGame.Name}" : "思考与操作"
+        };
+        popup.SetFullThoughtText(_thoughtBuffer.ToString());
+        popup.SetExecutedCount(_executedCount);
+        popup.UpdateTelemetry(_lastDx, _lastDy, _lastWheel, _lastKeys);
+        popup.Closed += (_, _) =>
+        {
+            if (_monitorPopup == popup)
+            {
+                _monitorPopup = null;
+                MonitorPopupButton.Content = "思考与操作";
+            }
+        };
+        _monitorPopup = popup;
+        MonitorPopupButton.Content = "隐藏思考";
+        popup.Show();
+    }
+
     private void OnToggleHudClick(object sender, RoutedEventArgs e)
     {
-        if (_engine == null) return;
-        _hudVisible = !_hudVisible;
-        _engine.SetHudVisible(_hudVisible);
-        HudToggleButton.Content = _hudVisible ? "关闭悬浮 HUD" : "开启悬浮 HUD";
+        // Keep legacy C++ GDI HUD disabled so it never overlaps the WPF transparent HUD
+        try { _engine?.SetHudVisible(false); } catch { }
+
+        if (_hudVisible)
+        {
+            _hudVisible = false;
+            var hud = _overlayHud;
+            _overlayHud = null;
+            try { hud?.Close(); } catch { }
+            UpdateHudToggleLabels();
+            return;
+        }
+
+        _hudVisible = true;
+        var overlay = new OverlayHudWindow();
+        overlay.Closed += (_, _) =>
+        {
+            if (_overlayHud == overlay)
+            {
+                _overlayHud = null;
+                _hudVisible = false;
+                UpdateHudToggleLabels();
+            }
+        };
+        _overlayHud = overlay;
+        overlay.ApplyConfig(_modelLib.Core);
+        overlay.SetStatus(_hudStatusLabel, _hudStatusColor);
+        overlay.SetExecutedCount(_executedCount);
+        overlay.SetThought(_lastDisplayThought);
+        overlay.UpdateTelemetry(_lastDx, _lastDy, _lastWheel, _lastKeys);
+        overlay.Show();
+        overlay.Reposition();
+        UpdateHudToggleLabels();
     }
 
     private void OnUiTick(object? sender, EventArgs e)
@@ -1518,48 +1669,29 @@ public partial class MainWindow : Window
 
         if (st != ControlState.Running)
         {
-            MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
-            ActiveKeysPanel.Children.Clear();
-            ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
+            if (_lastDx != 0 || _lastDy != 0 || _lastWheel != 0 || _lastKeys.Length != 0)
+                UpdateLiveTelemetry(0, 0, 0, Array.Empty<string>());
             return;
         }
 
-        MouseDeltaText.Text = $"鼠标 Δ({tel.LastDx}, {tel.LastDy}) · 滚轮 {tel.LastWheel}";
-        ActiveKeysPanel.Children.Clear();
         int count = (int)Math.Min(tel.ActiveKeyCount, (uint)(tel.ActiveKeyIds?.Length ?? 0));
-        if (count == 0)
-        {
-            ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
-        }
-        else
-        {
-            for (int i = 0; i < count; i++)
-                ActiveKeysPanel.Children.Add(MakeKeyCap(NativeEngine.GetKeyName(tel.ActiveKeyIds![i]), active: true));
-        }
+        string[] keys = count == 0 ? Array.Empty<string>() : new string[count];
+        for (int i = 0; i < count; i++)
+            keys[i] = NativeEngine.GetKeyName(tel.ActiveKeyIds![i]);
+        UpdateLiveTelemetry(tel.LastDx, tel.LastDy, tel.LastWheel, keys);
     }
-
-    private Border MakeKeyCap(string text, bool active) => new()
-    {
-        Background = active ? (Brush)FindResource("AccentGradient") : new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9)),
-        BorderBrush = active ? Brushes.Transparent : (Brush)FindResource("BorderSubtle"),
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(7),
-        Padding = new Thickness(11, 4, 11, 4),
-        Margin = new Thickness(0, 0, 6, 0),
-        Child = new TextBlock
-        {
-            Text = text,
-            FontSize = 12,
-            FontFamily = (FontFamily)FindResource("MonoFont"),
-            FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-            Foreground = active ? Brushes.White : (Brush)FindResource("TextMuted")
-        }
-    };
 
     private void AppendThought(string message)
     {
-        ThoughtLogBox.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
-        ThoughtLogBox.ScrollToEnd();
+        string line = $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}";
+        _thoughtBuffer.Append(line);
+        _monitorPopup?.AppendThoughtLine(line);
+
+        if (!string.IsNullOrWhiteSpace(message) && !message.StartsWith("["))
+        {
+            _lastDisplayThought = message.Trim();
+            _overlayHud?.SetThought(_lastDisplayThought);
+        }
     }
 
     // ==================== TAB 2: 任务提示词（Lumine 2 System Prompt） ====================
