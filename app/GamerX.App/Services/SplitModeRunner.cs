@@ -543,7 +543,28 @@ public sealed class SplitModeRunner : IDisposable
         try { _cts?.Cancel(); } catch { }
         SignalPlayback();
         ReleaseAllKeys();
-        try { _ = _http.PostAsync($"{_baseUrl}/api/infer/reset", null); } catch { }
+    }
+
+    /// <summary>
+    /// Gracefully stops observe/playback loops so no in-flight step can race after reset,
+    /// then awaits POST /api/infer/reset on the remote server so KV/GDN/SASH state is guaranteed cleared.
+    /// </summary>
+    public async Task StopAndResetAsync()
+    {
+        Stop();
+        var tasks = new List<Task>(2);
+        if (_observeTask != null) tasks.Add(_observeTask);
+        if (_playbackTask != null) tasks.Add(_playbackTask);
+        if (tasks.Count > 0)
+        {
+            try { await Task.WhenAny(Task.WhenAll(tasks), Task.Delay(1500)); } catch { }
+        }
+        try
+        {
+            using var resetCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var resp = await _http.PostAsync($"{_baseUrl}/api/infer/reset", null, resetCts.Token);
+        }
+        catch { }
     }
 
     private async Task PushSessionConfigAsync(CancellationToken ct)

@@ -190,13 +190,10 @@ GX_SRV_API int32_t gx_srv_set_session(
     const char* system_prompt,
     int32_t reasoning_mode) {
     if (!h) return -1;
-    std::string next_prompt = system_prompt ? std::string(system_prompt) : std::string();
-    const bool changed = (next_prompt != h->session_prompt) || (reasoning_mode != h->session_reasoning_mode);
-    h->session_prompt = std::move(next_prompt);
+    h->session_prompt = system_prompt ? std::string(system_prompt) : std::string();
     h->session_reasoning_mode = reasoning_mode;
-    if (changed) {
-        h->engine.reset_session();
-    }
+    // Always start a new session with clean KV/GDN/SASH state so Stop -> Start never continues old history.
+    h->engine.reset_session();
     return 0;
 }
 

@@ -161,9 +161,11 @@ bool ControlLoop::start(const std::string& system_prompt, std::string& error_out
         return false;
     }
     stop_workers();
+    engine_.reset_session();
     {
         std::lock_guard<std::mutex> lock(mu_);
         system_prompt_ = system_prompt;
+        last_thought_.clear();
         last_error_.clear();
     }
     hotkey_.start([this] { this->emergency_stop(); });
@@ -237,6 +239,7 @@ void ControlLoop::stop() {
     hotkey_.stop();
     stop_workers();
     capture_.shutdown();
+    engine_.reset_session();
     {
         std::lock_guard<std::mutex> lock(mu_);
         last_thought_.clear();

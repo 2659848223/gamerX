@@ -447,14 +447,39 @@ public partial class MainWindow : Window
     {
         if (_splitRunner != null)
         {
-            _splitRunner.Dispose();
+            var runner = _splitRunner;
             _splitRunner = null;
+            _ = Task.Run(async () =>
+            {
+                try { await runner.StopAndResetAsync(); } catch { }
+                finally { runner.Dispose(); }
+            });
         }
         if (_remoteSession != null)
         {
             _remoteSession.Dispose();
             _remoteSession = null;
             _remoteAiState = 0;
+        }
+        if (_engine != null && (_engine.State != ControlState.Idle || _engine.IsModelLoaded))
+        {
+            var eng = _engine;
+            _loadedModelFile = null;
+            _lastPreviewSeq = 0;
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    eng.StopControl();
+                    eng.UnloadModel();
+                }
+                catch { }
+                Dispatcher.BeginInvoke(() =>
+                {
+                    UpdateLocalComponentsUi();
+                    RenderServersCards();
+                });
+            });
         }
     }
 
@@ -1324,6 +1349,7 @@ public partial class MainWindow : Window
         if (_viewingGame?.RunMode == GameRunMode.Hosted && _remoteSession != null && _remoteSession.IsConnected)
         {
             await _remoteSession.StopAiAsync();
+            ClearTransientSessionInstruction();
             ResetThoughtPanel();
             PauseButton.Content = "暂停";
             MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
@@ -1334,16 +1360,31 @@ public partial class MainWindow : Window
 
         if (_viewingGame?.RunMode == GameRunMode.Split && _splitRunner != null)
         {
-            _splitRunner.Dispose();
-            _splitRunner = null;
-            ResetThoughtPanel();
-            PauseButton.Content = "暂停";
-            PreviewImage.Source = null;
-            PreviewPlaceholder.Visibility = Visibility.Visible;
-            PreviewHintText.Text = "已停止远程服务器控制，输入指令后点击「启动」可随时重新开始";
-            MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
-            ActiveKeysPanel.Children.Clear();
-            ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
+            StopButton.IsEnabled = false;
+            PauseButton.IsEnabled = false;
+            StartButton.IsEnabled = false;
+            try
+            {
+                var runner = _splitRunner;
+                _splitRunner = null;
+                await runner.StopAndResetAsync();
+                runner.Dispose();
+                ClearTransientSessionInstruction();
+                ResetThoughtPanel();
+                PauseButton.Content = "暂停";
+                PreviewImage.Source = null;
+                PreviewPlaceholder.Visibility = Visibility.Visible;
+                PreviewHintText.Text = "已停止远程服务器控制，输入指令后点击「启动」可随时重新开始";
+                MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
+                ActiveKeysPanel.Children.Clear();
+                ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
+            }
+            finally
+            {
+                StopButton.IsEnabled = true;
+                PauseButton.IsEnabled = true;
+                StartButton.IsEnabled = true;
+            }
             return;
         }
 
@@ -1360,6 +1401,7 @@ public partial class MainWindow : Window
             });
             _loadedModelFile = null;
             _lastPreviewSeq = 0;
+            ClearTransientSessionInstruction();
             ResetThoughtPanel();
             PauseButton.Content = "暂停";
             PreviewImage.Source = null;
@@ -1368,6 +1410,8 @@ public partial class MainWindow : Window
             MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
             ActiveKeysPanel.Children.Clear();
             ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
+            UpdateLocalComponentsUi();
+            RenderServersCards();
         }
         finally
         {
@@ -1394,16 +1438,20 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ClearTransientSessionInstruction()
+    {
+        DirectorInputBox.Clear();
+        if (_viewingGame != null && !string.IsNullOrEmpty(_viewingGame.PlayerInstruction))
+        {
+            _viewingGame.PlayerInstruction = string.Empty;
+            _store.SaveGame(_viewingGame);
+        }
+    }
+
     private async void OnInjectDirectorClick(object sender, RoutedEventArgs e)
     {
         string text = DirectorInputBox.Text.Trim();
         if (string.IsNullOrEmpty(text)) return;
-
-        if (_viewingGame != null)
-        {
-            _viewingGame.PlayerInstruction = text;
-            _store.SaveGame(_viewingGame);
-        }
 
         if (_viewingGame?.RunMode == GameRunMode.Hosted && _remoteSession != null && _remoteSession.IsConnected && _remoteAiState != 0)
         {
@@ -1428,6 +1476,11 @@ public partial class MainWindow : Window
         }
 
         // Not running yet: saved as the initial goal for the next Start
+        if (_viewingGame != null)
+        {
+            _viewingGame.PlayerInstruction = text;
+            _store.SaveGame(_viewingGame);
+        }
         AppendThought($"[目标] {text}");
         DirectorInputBox.Clear();
     }
