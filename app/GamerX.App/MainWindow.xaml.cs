@@ -599,6 +599,7 @@ public partial class MainWindow : Window
         }
         DisconnectRemoteSession();
         _viewingGame = null;
+        _overlayHud?.InvalidateTargetWindow();
         SetHudStatus("gamerX · 待机", Color.FromRgb(0x94, 0xA3, 0xB8));
         GamesListView.Visibility = Visibility.Visible;
         GameDetailView.Visibility = Visibility.Collapsed;
@@ -657,6 +658,7 @@ public partial class MainWindow : Window
     {
         DisconnectRemoteSession();
         _viewingGame = game;
+        _overlayHud?.InvalidateTargetWindow();
         DetailGameNameText.Text = game.Name;
         DetailGameModeText.Text = GetRunLocationLabel(game);
         HudToggleButton.Visibility = Visibility.Visible;
@@ -1121,6 +1123,26 @@ public partial class MainWindow : Window
         _hudStatusColor = Color.FromRgb(0x94, 0xA3, 0xB8);
     }
 
+    private void ResetStoppedState()
+    {
+        // Preserve thought history & executed count on Stop (cleared when Start is clicked next time)
+        _lastLoggedThought = string.Empty;
+        _lastLoggedError = string.Empty;
+        UpdateLiveTelemetry(0, 0, 0, Array.Empty<string>());
+        string stoppedLabel = string.IsNullOrWhiteSpace(_viewingGame?.Name)
+            ? "gamerX · 已停止"
+            : $"{_viewingGame.Name} · 已停止";
+        SetHudStatus(stoppedLabel, Color.FromRgb(0x94, 0xA3, 0xB8));
+    }
+
+    private nint ResolveActiveGameWindow()
+    {
+        var game = _viewingGame;
+        if (game == null || game.RunMode == GameRunMode.Hosted || string.IsNullOrWhiteSpace(game.ExecutablePath))
+            return nint.Zero;
+        return SplitModeRunner.FindGameMainWindow(game.ExecutablePath);
+    }
+
     private void SetExecutedCount(long count)
     {
         _executedCount = count;
@@ -1283,7 +1305,7 @@ public partial class MainWindow : Window
             }
             var rTask = FindTask(_viewingGame.TaskId);
             string rPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, rTask, currentInstruction);
-            SetExecutedCount(0);
+            ResetThoughtPanel();
             await _remoteSession.StartAiAsync(rPrompt);
             SetHudStatus($"{_viewingGame.Name} · 运行中", Color.FromRgb(0x10, 0xB9, 0x81));
             AppendThought($"[已启动远程托管] {_viewingGame.Name} · 任务「{rTask?.Name ?? "默认"}」");
@@ -1306,6 +1328,7 @@ public partial class MainWindow : Window
             }
 
             CancelPendingStart();
+            ResetThoughtPanel();
             var startCts = new CancellationTokenSource();
             _startCts = startCts;
             StartButton.IsEnabled = false;
@@ -1318,6 +1341,7 @@ public partial class MainWindow : Window
                     PreviewHintText.Text = gameErr ?? "未能启动游戏";
                     return;
                 }
+                _overlayHud?.InvalidateTargetWindow();
 
                 PreviewHintText.Text = $"正在连接远端推理服务器 {srv.Name} ...";
                 var (nativeUrl, _) = await _bootstrap.EnsureConnectedAsync(srv, msg =>
@@ -1357,7 +1381,7 @@ public partial class MainWindow : Window
                 {
                     PauseButton.Content = "暂停";
                     PreviewHintText.Text = "远程服务器控制已停止。";
-                    ResetThoughtPanel();
+                    ResetStoppedState();
                 });
 
                 if (!runner.TryStart(out var splitErr))
@@ -1410,6 +1434,7 @@ public partial class MainWindow : Window
         }
 
         CancelPendingStart();
+        ResetThoughtPanel();
         var localStartCts = new CancellationTokenSource();
         _startCts = localStartCts;
         StartButton.IsEnabled = false;
@@ -1433,6 +1458,7 @@ public partial class MainWindow : Window
                     return;
                 }
                 resolvedLocalExe = resolvedExe;
+                _overlayHud?.InvalidateTargetWindow();
             }
 
             if (!engine.IsModelLoaded || !string.Equals(_loadedModelFile, model.FileName, StringComparison.OrdinalIgnoreCase))
@@ -1574,7 +1600,7 @@ public partial class MainWindow : Window
         if (_viewingGame?.RunMode == GameRunMode.Hosted && _remoteSession != null && _remoteSession.IsConnected)
         {
             await _remoteSession.StopAiAsync();
-            ResetThoughtPanel();
+            ResetStoppedState();
             PauseButton.Content = "暂停";
             return;
         }
@@ -1590,7 +1616,7 @@ public partial class MainWindow : Window
                 _splitRunner = null;
                 await runner.StopAndResetAsync();
                 runner.Dispose();
-                ResetThoughtPanel();
+                ResetStoppedState();
                 PauseButton.Content = "暂停";
                 PreviewImage.Source = null;
                 PreviewPlaceholder.Visibility = Visibility.Visible;
@@ -1618,7 +1644,7 @@ public partial class MainWindow : Window
             });
             _loadedModelFile = null;
             _lastPreviewSeq = 0;
-            ResetThoughtPanel();
+            ResetStoppedState();
             PauseButton.Content = "暂停";
             PreviewImage.Source = null;
             PreviewPlaceholder.Visibility = Visibility.Visible;
@@ -1690,6 +1716,7 @@ public partial class MainWindow : Window
             }
         };
         _overlayHud = overlay;
+        overlay.SetTargetWindowProvider(ResolveActiveGameWindow);
         overlay.ApplyConfig(_modelLib.Core);
         overlay.SetStatus(_hudStatusLabel, _hudStatusColor);
         overlay.SetExecutedCount(_executedCount);

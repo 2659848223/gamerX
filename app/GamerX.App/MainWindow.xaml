@@ -329,7 +329,7 @@
                                     <DockPanel LastChildFill="False" Margin="0,0,0,14">
                                         <StackPanel DockPanel.Dock="Left">
                                             <TextBlock Text="悬浮 HUD" FontSize="15" FontWeight="SemiBold"/>
-                                            <TextBlock Text="游戏画面顶层透明叠加层（点击穿透不抢焦点），可实时显示心理活动、按键演示与鼠标轨迹绘图" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
+                                            <TextBlock Text="游戏画面顶层透明叠加层（点击穿透、不被抓屏采集，支持窗口化与无边框全屏游戏）" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0"/>
                                         </StackPanel>
                                         <Button x:Name="HudPreviewButton" DockPanel.Dock="Right" Content="预览 HUD" Style="{StaticResource SecondaryButton}"
                                                 VerticalAlignment="Center" Click="OnToggleHudClick"/>
