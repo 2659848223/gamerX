@@ -109,6 +109,7 @@ public partial class MainWindow : Window
     private bool _isDownloading;
 
     private EditorDialogWindow? _activeModalDialog;
+    private CancellationTokenSource? _startCts;
 
     private void ShowEditorDialog(Panel homePanel, FrameworkElement view, string title, double width, double height, Action? onClosed = null)
     {
@@ -443,8 +444,16 @@ public partial class MainWindow : Window
         GameEditorView.Visibility = Visibility.Collapsed;
     }
 
+    private void CancelPendingStart()
+    {
+        try { _startCts?.Cancel(); } catch { }
+        try { _startCts?.Dispose(); } catch { }
+        _startCts = null;
+    }
+
     private void DisconnectRemoteSession()
     {
+        CancelPendingStart();
         if (_splitRunner != null)
         {
             var runner = _splitRunner;
@@ -489,9 +498,6 @@ public partial class MainWindow : Window
         _viewingGame = game;
         DetailGameNameText.Text = game.Name;
         DetailGameModeText.Text = GetRunLocationLabel(game);
-        DetailLaunchGameButton.Visibility = (game.RunMode == GameRunMode.Local || game.RunMode == GameRunMode.Split)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
         HudToggleButton.Visibility = game.RunMode == GameRunMode.Local ? Visibility.Visible : Visibility.Collapsed;
         ResetThoughtPanel();
 
@@ -545,12 +551,12 @@ public partial class MainWindow : Window
             HomeModelBadge.Text = srv != null
                 ? $"远程服务器：{srv.Name}"
                 : "远程服务器：未选择";
-            PreviewHintText.Text = "远程服务器模式：请先点击右上角「启动游戏」，再点击「启动」（画面与操控在本地，推理在远程服务器）";
+            PreviewHintText.Text = "远程服务器模式：点击「启动」将自动检测/启动游戏并开始推理";
         }
         else
         {
             RefreshModelBadge();
-            PreviewHintText.Text = "本地模式：请先点击右上角「启动游戏」，再点击「启动」";
+            PreviewHintText.Text = "本地模式：点击「启动」将自动检测/启动游戏并开始推理";
         }
     }
 
@@ -967,11 +973,48 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnDetailLaunchGameClick(object sender, RoutedEventArgs e)
+    private async Task<(bool Ok, string? ResolvedExe, string? Error)> EnsureGameRunningAsync(GameProfile game, CancellationToken ct)
     {
-        if (_viewingGame == null) return;
-        try { GameCatalogService.LaunchGame(_viewingGame); }
-        catch (Exception ex) { MessageBox.Show($"启动游戏失败: {ex.Message}", "启动失败", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        if (string.IsNullOrWhiteSpace(game.ExecutablePath))
+            return (false, null, "尚未在游戏设置中指定本地游戏 .exe 路径。");
+
+        var (existingHwnd, existingExe) = SplitModeRunner.FindGameMainWindowWithProcess(game.ExecutablePath);
+        if (existingHwnd != nint.Zero)
+            return (true, existingExe, null);
+
+        if (!File.Exists(game.ExecutablePath))
+            return (false, null, $"未找到游戏可执行文件：{game.ExecutablePath}");
+
+        PreviewHintText.Text = $"正在启动游戏 {game.Name}，等待游戏窗口就绪...";
+        AppendThought($"[启动游戏] 未检测到 {game.Name} 窗口，正在自动启动游戏...");
+        try
+        {
+            GameCatalogService.LaunchGame(game);
+        }
+        catch (Exception ex)
+        {
+            return (false, null, $"自动启动游戏失败：{ex.Message}");
+        }
+
+        const int maxWaitSec = 45;
+        for (int i = 0; i < maxWaitSec * 2; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            await Task.Delay(500, ct);
+            var (hwnd, resolvedExe) = SplitModeRunner.FindGameMainWindowWithProcess(game.ExecutablePath);
+            if (hwnd != nint.Zero)
+            {
+                PreviewHintText.Text = $"已检测到 {game.Name} 窗口，正在准备推理...";
+                await Task.Delay(1200, ct); // let game swapchain / window finish initial presentation
+                return (true, resolvedExe, null);
+            }
+            if ((i + 1) % 6 == 0)
+            {
+                PreviewHintText.Text = $"正在等待 {game.Name} 窗口启动（{(i + 1) / 2}s）...";
+            }
+        }
+
+        return (false, null, $"已尝试启动 {game.Name}，但在 {maxWaitSec} 秒内未检测到游戏窗口（请确认游戏是否弹出登录器或需要手动进入主界面）。");
     }
 
     private void OnBrowseGameExeClick(object sender, RoutedEventArgs e)
@@ -1074,17 +1117,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 2. Split Mode: game + capture + SendInput run locally on Windows; AI inference runs on remote gamerXserver!
+        // 2. Split Mode: ensure local game is running (auto-launch if needed), then start remote inference!
         if (_viewingGame?.RunMode == GameRunMode.Split)
         {
             if (string.IsNullOrWhiteSpace(_viewingGame.ExecutablePath))
             {
                 AppendThought("[启动失败] 远程服务器模式需要先在游戏设置中指定本地游戏 .exe 路径。");
-                return;
-            }
-            if (SplitModeRunner.FindGameMainWindow(_viewingGame.ExecutablePath) == nint.Zero)
-            {
-                AppendThought($"[启动失败] 未检测到目标游戏窗口（{Path.GetFileName(_viewingGame.ExecutablePath)}），请先点击右上角「启动游戏」。");
                 return;
             }
             var srv = FindServer(_viewingGame.ServerId);
@@ -1094,17 +1132,28 @@ public partial class MainWindow : Window
                 return;
             }
 
+            CancelPendingStart();
+            var startCts = new CancellationTokenSource();
+            _startCts = startCts;
             StartButton.IsEnabled = false;
             try
             {
+                var (gameOk, _, gameErr) = await EnsureGameRunningAsync(_viewingGame, startCts.Token);
+                if (!gameOk)
+                {
+                    AppendThought($"[启动失败] {gameErr}");
+                    PreviewHintText.Text = gameErr ?? "未能启动游戏";
+                    return;
+                }
+
                 PreviewHintText.Text = $"正在连接远端推理服务器 {srv.Name} ...";
                 var (nativeUrl, _) = await _bootstrap.EnsureConnectedAsync(srv, msg =>
-                    Dispatcher.Invoke(() => PreviewHintText.Text = msg));
+                    Dispatcher.Invoke(() => PreviewHintText.Text = msg), startCts.Token);
                 var srvClient = new GamerXServerClient(nativeUrl, srv.Token);
-                var info = await srvClient.GetInfoAsync();
+                var info = await srvClient.GetInfoAsync(startCts.Token);
                 if (!info.InferenceReady)
                 {
-                    var (_, step, _, _) = await srvClient.GetBootstrapStatusAsync();
+                    var (_, step, _, _) = await srvClient.GetBootstrapStatusAsync(startCts.Token);
                     AppendThought($"[启动失败] 远端服务器推理核心尚未就绪（当前：{step}），请等待部署完成。");
                     PreviewHintText.Text = $"远端推理核心未就绪：{step}";
                     return;
@@ -1154,30 +1203,24 @@ public partial class MainWindow : Window
                 PauseButton.Content = "暂停";
                 AppendThought($"[已启动远程服务器] 本地游戏 {_viewingGame.Name} ↔ {srv.Name} ({info.CoreVersion})");
             }
+            catch (OperationCanceledException)
+            {
+                PreviewHintText.Text = "已取消启动。";
+            }
             catch (Exception ex)
             {
                 AppendThought($"[启动失败] 连接远端推理服务器失败：{ex.Message}");
             }
             finally
             {
+                if (_startCts == startCts) _startCts = null;
+                startCts.Dispose();
                 StartButton.IsEnabled = true;
             }
             return;
         }
 
-        // 3. Local Mode: verify game window BEFORE loading local CUDA engine / GGUF weights!
-        string? resolvedLocalExe = null;
-        if (_viewingGame != null && !string.IsNullOrWhiteSpace(_viewingGame.ExecutablePath))
-        {
-            var (hwnd, resolvedExe) = SplitModeRunner.FindGameMainWindowWithProcess(_viewingGame.ExecutablePath);
-            if (hwnd == nint.Zero)
-            {
-                AppendThought($"[启动失败] 未检测到目标游戏窗口（{Path.GetFileName(_viewingGame.ExecutablePath)}），请先点击右上角「启动游戏」再启动推理。");
-                return;
-            }
-            resolvedLocalExe = resolvedExe;
-        }
-
+        // 3. Local Mode: verify model & engine, auto-launch game if needed, then load weights & start inference!
         IGameControlEngine engine;
         try
         {
@@ -1197,6 +1240,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        CancelPendingStart();
+        var localStartCts = new CancellationTokenSource();
+        _startCts = localStartCts;
         StartButton.IsEnabled = false;
         try
         {
@@ -1205,6 +1251,19 @@ public partial class MainWindow : Window
                 AppendThought("[启动失败] 尚未下载视觉投影文件（mmproj），请前往「设置 → 核心 → 视觉投影」选择并下载。");
                 PreviewHintText.Text = "缺少视觉投影文件（mmproj），请在「设置」中自选下载。";
                 return;
+            }
+
+            string? resolvedLocalExe = null;
+            if (_viewingGame != null && !string.IsNullOrWhiteSpace(_viewingGame.ExecutablePath))
+            {
+                var (gameOk, resolvedExe, gameErr) = await EnsureGameRunningAsync(_viewingGame, localStartCts.Token);
+                if (!gameOk)
+                {
+                    AppendThought($"[启动失败] {gameErr}");
+                    PreviewHintText.Text = gameErr ?? "未能启动游戏";
+                    return;
+                }
+                resolvedLocalExe = resolvedExe;
             }
 
             if (!engine.IsModelLoaded || !string.Equals(_loadedModelFile, model.FileName, StringComparison.OrdinalIgnoreCase))
@@ -1234,6 +1293,8 @@ public partial class MainWindow : Window
                 _loadedModelFile = model.FileName;
             }
 
+            localStartCts.Token.ThrowIfCancellationRequested();
+
             if (_viewingGame != null)
             {
                 string? procName = !string.IsNullOrWhiteSpace(resolvedLocalExe)
@@ -1257,8 +1318,14 @@ public partial class MainWindow : Window
             else
                 AppendThought($"[启动失败] {startErr}");
         }
+        catch (OperationCanceledException)
+        {
+            PreviewHintText.Text = "已取消启动。";
+        }
         finally
         {
+            if (_startCts == localStartCts) _startCts = null;
+            localStartCts.Dispose();
             StartButton.IsEnabled = true;
         }
     }
@@ -1327,6 +1394,7 @@ public partial class MainWindow : Window
 
     private async void OnStopControlClick(object sender, RoutedEventArgs e)
     {
+        CancelPendingStart();
         if (_viewingGame?.RunMode == GameRunMode.Hosted && _remoteSession != null && _remoteSession.IsConnected)
         {
             await _remoteSession.StopAiAsync();

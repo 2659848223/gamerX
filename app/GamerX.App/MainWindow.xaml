@@ -126,11 +126,6 @@
                                     <TextBlock x:Name="DetailGameModeText" Text="本地" FontSize="11.5" Foreground="{StaticResource TextSecondary}"/>
                                 </Border>
                             </StackPanel>
-
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="DetailLaunchGameButton" Content="启动游戏" Style="{StaticResource SecondaryButton}"
-                                        Padding="12,6" FontSize="12" Click="OnDetailLaunchGameClick"/>
-                            </StackPanel>
                         </DockPanel>
 
                         <Grid Grid.Row="1">
