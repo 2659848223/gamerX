@@ -65,6 +65,18 @@ public sealed class CoreConfig
 
     [JsonPropertyName("hud_show_stats")]
     public bool HudShowStats { get; set; } = true;
+
+    [JsonPropertyName("hud_bg_mode")]
+    public string HudBackgroundMode { get; set; } = "Dark"; // Dark | Light | Transparent | Custom | Image
+
+    [JsonPropertyName("hud_bg_color")]
+    public string HudBackgroundColor { get; set; } = "#0B1120";
+
+    [JsonPropertyName("hud_bg_opacity")]
+    public double HudBackgroundOpacity { get; set; } = 0.90;
+
+    [JsonPropertyName("hud_bg_image_path")]
+    public string? HudBackgroundImagePath { get; set; }
 }
 
 /// <summary>

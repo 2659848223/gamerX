@@ -304,11 +304,20 @@ public partial class MainWindow : Window
             HudOffsetXSlider.Value = Math.Clamp(core.HudOffsetX, 0, 600);
             HudOffsetYSlider.Value = Math.Clamp(core.HudOffsetY, 0, 400);
 
+            string bgMode = string.IsNullOrWhiteSpace(core.HudBackgroundMode) ? "Dark" : core.HudBackgroundMode;
+            SelectComboByTag(HudBgModeCombo, bgMode, 0);
+            HudBgOpacitySlider.Value = Math.Clamp(core.HudBackgroundOpacity, 0.0, 1.0);
+            string bgHex = string.IsNullOrWhiteSpace(core.HudBackgroundColor) ? "#0B1120" : core.HudBackgroundColor;
+            HudBgColorBox.Text = bgHex;
+            HudBgColorPreview.Background = new SolidColorBrush(OverlayHudWindow.ParseHexColor(bgHex, Color.FromRgb(0x0B, 0x11, 0x20)));
+            HudBgImageBox.Text = core.HudBackgroundImagePath ?? string.Empty;
+
             HudShowThoughtCheck.IsChecked = core.HudShowThought;
             HudShowActionsCheck.IsChecked = core.HudShowActions;
             HudShowRadarCheck.IsChecked = core.HudShowMouseRadar;
             HudShowStatsCheck.IsChecked = core.HudShowStats;
 
+            UpdateHudBackgroundRowVisibility(bgMode);
             UpdateHudValueLabels();
             UpdateHudToggleLabels();
         }
@@ -318,12 +327,24 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpdateHudBackgroundRowVisibility(string bgMode)
+    {
+        if (HudCustomColorRow != null)
+            HudCustomColorRow.Visibility = string.Equals(bgMode, "Custom", StringComparison.OrdinalIgnoreCase)
+                ? Visibility.Visible : Visibility.Collapsed;
+        if (HudBgImageRow != null)
+            HudBgImageRow.Visibility = string.Equals(bgMode, "Image", StringComparison.OrdinalIgnoreCase)
+                ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void UpdateHudValueLabels()
     {
         HudOpacityValueText.Text = $"{Math.Round(HudOpacitySlider.Value * 100):0}%";
         HudScaleValueText.Text = $"{HudScaleSlider.Value:0.00}x";
         HudOffsetXValueText.Text = $"{Math.Round(HudOffsetXSlider.Value):0}";
         HudOffsetYValueText.Text = $"{Math.Round(HudOffsetYSlider.Value):0}";
+        if (HudBgOpacityValueText != null && HudBgOpacitySlider != null)
+            HudBgOpacityValueText.Text = $"{Math.Round(HudBgOpacitySlider.Value * 100):0}%";
     }
 
     private void UpdateHudToggleLabels()
@@ -338,11 +359,15 @@ public partial class MainWindow : Window
     {
         if (_suppressHudEvents || _modelLib == null || HudOpacitySlider == null ||
             HudScaleSlider == null || HudOffsetXSlider == null || HudOffsetYSlider == null ||
-            HudAnchorCombo == null || HudShowThoughtCheck == null || HudShowActionsCheck == null ||
+            HudAnchorCombo == null || HudBgModeCombo == null || HudBgOpacitySlider == null ||
+            HudShowThoughtCheck == null || HudShowActionsCheck == null ||
             HudShowRadarCheck == null || HudShowStatsCheck == null)
             return;
 
         UpdateHudValueLabels();
+
+        string bgMode = (HudBgModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Dark";
+        UpdateHudBackgroundRowVisibility(bgMode);
 
         var core = _modelLib.Core;
         core.HudAnchor = (HudAnchorCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "TopLeft";
@@ -350,6 +375,8 @@ public partial class MainWindow : Window
         core.HudScale = Math.Round(HudScaleSlider.Value, 2);
         core.HudOffsetX = (int)Math.Round(HudOffsetXSlider.Value);
         core.HudOffsetY = (int)Math.Round(HudOffsetYSlider.Value);
+        core.HudBackgroundMode = bgMode;
+        core.HudBackgroundOpacity = Math.Round(HudBgOpacitySlider.Value, 2);
         core.HudShowThought = HudShowThoughtCheck.IsChecked == true;
         core.HudShowActions = HudShowActionsCheck.IsChecked == true;
         core.HudShowMouseRadar = HudShowRadarCheck.IsChecked == true;
@@ -357,6 +384,53 @@ public partial class MainWindow : Window
 
         _modelLib.SaveCore();
         _overlayHud?.ApplyConfig(core);
+    }
+
+    private void OnHudBgColorTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressHudEvents || _modelLib == null || HudBgColorBox == null || HudBgColorPreview == null) return;
+        string raw = HudBgColorBox.Text.Trim();
+        string normalized = raw.StartsWith('#') ? raw : "#" + raw;
+        try
+        {
+            if (ColorConverter.ConvertFromString(normalized) is Color parsed)
+            {
+                HudBgColorPreview.Background = new SolidColorBrush(parsed);
+                _modelLib.Core.HudBackgroundColor = $"#{parsed.R:X2}{parsed.G:X2}{parsed.B:X2}";
+                _modelLib.SaveCore();
+                _overlayHud?.ApplyConfig(_modelLib.Core);
+            }
+        }
+        catch { /* ignore partial hex input while typing */ }
+    }
+
+    private void OnHudBgSwatchClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string hex || _modelLib == null) return;
+        HudBgColorBox.Text = hex;
+    }
+
+    private void OnBrowseHudBgImageClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "选择悬浮 HUD 背景图片",
+            Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp|所有文件 (*.*)|*.*"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        HudBgImageBox.Text = dlg.FileName;
+        _modelLib.Core.HudBackgroundImagePath = dlg.FileName;
+        _modelLib.SaveCore();
+        _overlayHud?.ApplyConfig(_modelLib.Core);
+    }
+
+    private void OnClearHudBgImageClick(object sender, RoutedEventArgs e)
+    {
+        HudBgImageBox.Text = string.Empty;
+        _modelLib.Core.HudBackgroundImagePath = null;
+        _modelLib.SaveCore();
+        _overlayHud?.ApplyConfig(_modelLib.Core);
     }
 
     private static readonly int[] ContextPresets = [16384, 32768, 65536, 131072];

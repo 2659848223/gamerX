@@ -391,6 +391,95 @@
                                                    FontFamily="{StaticResource MonoFont}" FontSize="12"/>
                                     </Grid>
 
+                                    <!-- HUD Background Mode & Opacity -->
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="20"/>
+                                            <ColumnDefinition Width="64"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="48"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="背景风格" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <ComboBox x:Name="HudBgModeCombo" Grid.Column="1" Height="34" SelectionChanged="OnHudSettingChanged">
+                                            <ComboBoxItem Content="深色夜幕" Tag="Dark"/>
+                                            <ComboBoxItem Content="浅色冰霜" Tag="Light"/>
+                                            <ComboBoxItem Content="纯透明无底" Tag="Transparent"/>
+                                            <ComboBoxItem Content="自定义纯色" Tag="Custom"/>
+                                            <ComboBoxItem Content="自定义图片" Tag="Image"/>
+                                        </ComboBox>
+                                        <TextBlock Grid.Column="3" Text="背景浓度" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <Slider x:Name="HudBgOpacitySlider" Grid.Column="4" Minimum="0.0" Maximum="1.0" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                                Value="0.90" VerticalAlignment="Center" ValueChanged="OnHudSettingChanged"/>
+                                        <TextBlock x:Name="HudBgOpacityValueText" Grid.Column="5" Text="90%" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"/>
+                                    </Grid>
+
+                                    <!-- Custom Background Color Row (visible in Custom mode) -->
+                                    <Grid x:Name="HudCustomColorRow" Visibility="Collapsed" Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="背景颜色" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <Border x:Name="HudBgColorPreview" Grid.Column="1" Width="28" Height="28" CornerRadius="7"
+                                                Background="#0B1120" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1"
+                                                VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox x:Name="HudBgColorBox" Grid.Column="2" Text="#0B1120" FontFamily="{StaticResource MonoFont}"
+                                                 VerticalContentAlignment="Center" Height="32" TextChanged="OnHudBgColorTextChanged"/>
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                            <StackPanel.Resources>
+                                                <Style x:Key="SwatchBtn" TargetType="Button">
+                                                    <Setter Property="Width" Value="24"/>
+                                                    <Setter Property="Height" Value="24"/>
+                                                    <Setter Property="Cursor" Value="Hand"/>
+                                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                                                        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1.5"
+                                                                        CornerRadius="7"/>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                                                        <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </StackPanel.Resources>
+                                            <Button Style="{StaticResource SwatchBtn}" Margin="0,0,7,0" Tag="#0B1120" ToolTip="深邃夜蓝 #0B1120" Click="OnHudBgSwatchClick" Background="#0B1120" BorderBrush="#94A3B8"/>
+                                            <Button Style="{StaticResource SwatchBtn}" Margin="0,0,7,0" Tag="#000000" ToolTip="纯粹墨黑 #000000" Click="OnHudBgSwatchClick" Background="#000000" BorderBrush="#94A3B8"/>
+                                            <Button Style="{StaticResource SwatchBtn}" Margin="0,0,7,0" Tag="#1E1B4B" ToolTip="星夜靛蓝 #1E1B4B" Click="OnHudBgSwatchClick" Background="#1E1B4B" BorderBrush="#94A3B8"/>
+                                            <Button Style="{StaticResource SwatchBtn}" Margin="0,0,7,0" Tag="#064E3B" ToolTip="深林翡翠 #064E3B" Click="OnHudBgSwatchClick" Background="#064E3B" BorderBrush="#94A3B8"/>
+                                            <Button Style="{StaticResource SwatchBtn}" Margin="0,0,7,0" Tag="#4C0519" ToolTip="暗夜酒红 #4C0519" Click="OnHudBgSwatchClick" Background="#4C0519" BorderBrush="#94A3B8"/>
+                                            <Button Style="{StaticResource SwatchBtn}" Tag="#F8FAFC" ToolTip="纯净雪白 #F8FAFC" Click="OnHudBgSwatchClick" Background="#F8FAFC" BorderBrush="#CBD5E1"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Custom Background Image Row (visible in Image mode) -->
+                                    <Grid x:Name="HudBgImageRow" Visibility="Collapsed" Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="背景图片" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" FontSize="12.5"/>
+                                        <TextBox x:Name="HudBgImageBox" Grid.Column="1" IsReadOnly="True" FontFamily="{StaticResource MonoFont}"
+                                                 FontSize="12" VerticalContentAlignment="Center" Height="32"/>
+                                        <Button Grid.Column="2" Content="选择图片..." Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
+                                                Padding="12,5.5" Click="OnBrowseHudBgImageClick"/>
+                                        <Button Grid.Column="3" Content="清除" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0"
+                                                Padding="10,5.5" Click="OnClearHudBgImageClick"/>
+                                    </Grid>
+
                                     <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,10">
                                         <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="显示内容" FontSize="12.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,18,0"/>

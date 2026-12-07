@@ -26,7 +26,7 @@
                 Background="#E60B1120" BorderBrush="#475569" BorderThickness="1"
                 Margin="8">
             <Border.Effect>
-                <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.35"/>
+                <DropShadowEffect x:Name="HudCardShadow" Color="#000000" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.35"/>
             </Border.Effect>
 
             <StackPanel>
@@ -38,7 +38,7 @@
                         <TextBlock x:Name="HudHeaderText" Text="gamerX · 运行中" FontSize="12" FontWeight="SemiBold"
                                    Foreground="#F8FAFC" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <Border DockPanel.Dock="Right" Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
+                    <Border x:Name="HudCountBadge" DockPanel.Dock="Right" Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
                             CornerRadius="6" Padding="7,2" VerticalAlignment="Center">
                         <TextBlock x:Name="HudCountText" Text="已执行 0 次" FontSize="11"
                                    FontFamily="{StaticResource MonoFont}" Foreground="#93C5FD"/>
@@ -49,7 +49,7 @@
                 <Border x:Name="HudThoughtSection" Background="#162033" BorderBrush="#26344C" BorderThickness="1"
                         CornerRadius="9" Padding="10,8" Margin="0,0,0,8">
                     <StackPanel>
-                        <TextBlock Text="心理活动" FontSize="10.5" FontWeight="SemiBold" Foreground="#60A5FA" Margin="0,0,0,4"/>
+                        <TextBlock x:Name="HudThoughtTitle" Text="心理活动" FontSize="10.5" FontWeight="SemiBold" Foreground="#60A5FA" Margin="0,0,0,4"/>
                         <TextBlock x:Name="HudThoughtText" Text="等待模型思考..." FontSize="12" Foreground="#E2E8F0"
                                    TextWrapping="Wrap" MaxHeight="76" TextTrimming="CharacterEllipsis" LineHeight="18"/>
                     </StackPanel>
@@ -66,7 +66,7 @@
                     <Border x:Name="HudActionsSection" Grid.Column="0" Background="#162033" BorderBrush="#26344C"
                             BorderThickness="1" CornerRadius="9" Padding="9,8" Margin="0,0,8,0">
                         <StackPanel>
-                            <TextBlock Text="按键演示" FontSize="10.5" FontWeight="SemiBold" Foreground="#60A5FA" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="HudActionsTitle" Text="按键演示" FontSize="10.5" FontWeight="SemiBold" Foreground="#60A5FA" Margin="0,0,0,6"/>
 
                             <!-- Classic WASD + Space/Shift + LB/RB visual cluster -->
                             <Grid HorizontalAlignment="Left" Margin="0,0,0,6">
@@ -120,9 +120,9 @@
                     <Border x:Name="HudRadarSection" Grid.Column="1" Background="#162033" BorderBrush="#26344C"
                             BorderThickness="1" CornerRadius="9" Padding="9,8" Width="104">
                         <StackPanel HorizontalAlignment="Center">
-                            <TextBlock Text="鼠标轨迹" FontSize="10.5" FontWeight="SemiBold" Foreground="#60A5FA"
+                            <TextBlock x:Name="HudRadarTitle" Text="鼠标轨迹" FontSize="10.5" FontWeight="SemiBold" Foreground="#60A5FA"
                                        HorizontalAlignment="Center" Margin="0,0,0,4"/>
-                            <Border Width="70" Height="70" CornerRadius="35" Background="#0B1120"
+                            <Border x:Name="HudRadarRing" Width="70" Height="70" CornerRadius="35" Background="#0B1120"
                                     BorderBrush="#334155" BorderThickness="1" ClipToBounds="True">
                                 <Canvas x:Name="HudRadarCanvas" Width="68" Height="68">
                                     <Line X1="34" Y1="4" X2="34" Y2="64" Stroke="#1E293B" StrokeThickness="1"/>
