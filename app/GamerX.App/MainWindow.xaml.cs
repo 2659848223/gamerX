@@ -493,7 +493,6 @@ public partial class MainWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         HudToggleButton.Visibility = game.RunMode == GameRunMode.Local ? Visibility.Visible : Visibility.Collapsed;
-        DirectorInputBox.Text = game.PlayerInstruction;
         ResetThoughtPanel();
 
         PreviewImage.Source = null;
@@ -546,12 +545,12 @@ public partial class MainWindow : Window
             HomeModelBadge.Text = srv != null
                 ? $"远程服务器：{srv.Name}"
                 : "远程服务器：未选择";
-            PreviewHintText.Text = "远程服务器模式：请先点击右上角「启动游戏」，再输入提示词点击「启动」（画面与操控在本地，推理在远程服务器）";
+            PreviewHintText.Text = "远程服务器模式：请先点击右上角「启动游戏」，再点击「启动」（画面与操控在本地，推理在远程服务器）";
         }
         else
         {
             RefreshModelBadge();
-            PreviewHintText.Text = "本地模式：请先点击右上角「启动游戏」，再输入提示词点击「启动」";
+            PreviewHintText.Text = "本地模式：请先点击右上角「启动游戏」，再点击「启动」";
         }
     }
 
@@ -1054,25 +1053,10 @@ public partial class MainWindow : Window
         ShowGamesList();
     }
 
-    private string ConsumeCurrentInstruction()
-    {
-        string typed = DirectorInputBox.Text.Trim();
-        if (!string.IsNullOrEmpty(typed))
-        {
-            if (_viewingGame != null)
-            {
-                _viewingGame.PlayerInstruction = typed;
-                _store.SaveGame(_viewingGame);
-            }
-            return typed;
-        }
-        return _viewingGame?.PlayerInstruction?.Trim() ?? string.Empty;
-    }
-
     // --- Game Control Actions inside GameDetailView ---
     private async void OnStartControlClick(object sender, RoutedEventArgs e)
     {
-        string currentInstruction = ConsumeCurrentInstruction();
+        const string currentInstruction = "";
 
         // 1. Hosted Remote Mode: game + inference both run on remote Linux server
         if (_viewingGame?.RunMode == GameRunMode.Hosted)
@@ -1086,8 +1070,7 @@ public partial class MainWindow : Window
             string rPrompt = _promptAssembler.BuildSystemPrompt(_viewingGame, null, rTask, currentInstruction);
             SetExecutedCount(0);
             await _remoteSession.StartAiAsync(rPrompt);
-            DirectorInputBox.Clear();
-            AppendThought($"[已启动远程托管] {_viewingGame.Name} · 目标「{(string.IsNullOrWhiteSpace(currentInstruction) ? rTask?.Name ?? "默认" : currentInstruction)}」");
+            AppendThought($"[已启动远程托管] {_viewingGame.Name} · 任务「{rTask?.Name ?? "默认"}」");
             return;
         }
 
@@ -1169,7 +1152,6 @@ public partial class MainWindow : Window
 
                 _splitRunner = runner;
                 PauseButton.Content = "暂停";
-                DirectorInputBox.Clear();
                 AppendThought($"[已启动远程服务器] 本地游戏 {_viewingGame.Name} ↔ {srv.Name} ({info.CoreVersion})");
             }
             catch (Exception ex)
@@ -1270,8 +1252,7 @@ public partial class MainWindow : Window
 
             if (engine.TryStartControl(prompt, out var startErr))
             {
-                DirectorInputBox.Clear();
-                AppendThought($"[已启动] {_viewingGame?.Name ?? "游戏"} · 目标「{(string.IsNullOrWhiteSpace(currentInstruction) ? selectedTask?.Name ?? "默认" : currentInstruction)}」");
+                AppendThought($"[已启动] {_viewingGame?.Name ?? "游戏"} · 任务「{selectedTask?.Name ?? "默认"}」");
             }
             else
                 AppendThought($"[启动失败] {startErr}");
@@ -1349,7 +1330,6 @@ public partial class MainWindow : Window
         if (_viewingGame?.RunMode == GameRunMode.Hosted && _remoteSession != null && _remoteSession.IsConnected)
         {
             await _remoteSession.StopAiAsync();
-            ClearTransientSessionInstruction();
             ResetThoughtPanel();
             PauseButton.Content = "暂停";
             MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
@@ -1369,12 +1349,11 @@ public partial class MainWindow : Window
                 _splitRunner = null;
                 await runner.StopAndResetAsync();
                 runner.Dispose();
-                ClearTransientSessionInstruction();
                 ResetThoughtPanel();
                 PauseButton.Content = "暂停";
                 PreviewImage.Source = null;
                 PreviewPlaceholder.Visibility = Visibility.Visible;
-                PreviewHintText.Text = "已停止远程服务器控制，输入指令后点击「启动」可随时重新开始";
+                PreviewHintText.Text = "已停止远程服务器控制，点击「启动」可随时重新开始";
                 MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
                 ActiveKeysPanel.Children.Clear();
                 ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
@@ -1401,12 +1380,11 @@ public partial class MainWindow : Window
             });
             _loadedModelFile = null;
             _lastPreviewSeq = 0;
-            ClearTransientSessionInstruction();
             ResetThoughtPanel();
             PauseButton.Content = "暂停";
             PreviewImage.Source = null;
             PreviewPlaceholder.Visibility = Visibility.Visible;
-            PreviewHintText.Text = "已停止控制，输入指令后点击「启动」可随时重新开始";
+            PreviewHintText.Text = "已停止控制，点击「启动」可随时重新开始";
             MouseDeltaText.Text = "鼠标 Δ(0, 0) · 滚轮 0";
             ActiveKeysPanel.Children.Clear();
             ActiveKeysPanel.Children.Add(MakeKeyCap("空闲", active: false));
@@ -1427,62 +1405,6 @@ public partial class MainWindow : Window
         _hudVisible = !_hudVisible;
         _engine.SetHudVisible(_hudVisible);
         HudToggleButton.Content = _hudVisible ? "关闭悬浮 HUD" : "开启悬浮 HUD";
-    }
-
-    private void OnDirectorInputKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            OnInjectDirectorClick(sender, new RoutedEventArgs());
-        }
-    }
-
-    private void ClearTransientSessionInstruction()
-    {
-        DirectorInputBox.Clear();
-        if (_viewingGame != null && !string.IsNullOrEmpty(_viewingGame.PlayerInstruction))
-        {
-            _viewingGame.PlayerInstruction = string.Empty;
-            _store.SaveGame(_viewingGame);
-        }
-    }
-
-    private async void OnInjectDirectorClick(object sender, RoutedEventArgs e)
-    {
-        string text = DirectorInputBox.Text.Trim();
-        if (string.IsNullOrEmpty(text)) return;
-
-        if (_viewingGame?.RunMode == GameRunMode.Hosted && _remoteSession != null && _remoteSession.IsConnected && _remoteAiState != 0)
-        {
-            await _remoteSession.InjectDirectorAsync(text);
-            AppendThought($"[我] {text}");
-            DirectorInputBox.Clear();
-            return;
-        }
-        if (_viewingGame?.RunMode == GameRunMode.Split && _splitRunner != null && (_splitRunner.IsRunning || _splitRunner.IsPaused))
-        {
-            _splitRunner.InjectDirector(text);
-            AppendThought($"[我] {text}");
-            DirectorInputBox.Clear();
-            return;
-        }
-        if (_engine != null && _engine.State != ControlState.Idle)
-        {
-            _engine.InjectDirector(text);
-            AppendThought($"[我] {text}");
-            DirectorInputBox.Clear();
-            return;
-        }
-
-        // Not running yet: saved as the initial goal for the next Start
-        if (_viewingGame != null)
-        {
-            _viewingGame.PlayerInstruction = text;
-            _store.SaveGame(_viewingGame);
-        }
-        AppendThought($"[目标] {text}");
-        DirectorInputBox.Clear();
     }
 
     private void OnUiTick(object? sender, EventArgs e)

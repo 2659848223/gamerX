@@ -166,7 +166,7 @@
                                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
                                             <TextBlock Text="实时画面" FontSize="16" FontWeight="SemiBold" Foreground="#E2E8F0" HorizontalAlignment="Center"/>
-                                            <TextBlock x:Name="PreviewHintText" Text="在右侧输入提示词并点击「启动」，画面将在此实时显示"
+                                            <TextBlock x:Name="PreviewHintText" Text="点击右侧「启动」，画面将在此实时显示"
                                                        FontSize="12.5" Foreground="#94A3B8" Margin="0,6,0,0" HorizontalAlignment="Center"/>
                                         </StackPanel>
                                     </Grid>
@@ -225,7 +225,6 @@
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>
                                             <RowDefinition Height="*"/>
-                                            <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
                                             <TextBlock Text="思考" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" DockPanel.Dock="Left"/>
@@ -240,10 +239,6 @@
                                         <TextBox x:Name="ThoughtLogBox" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap"
                                                  VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                                                  Background="#F8FAFC" Foreground="#1E293B" FontSize="12.5" Padding="10"/>
-                                        <DockPanel Grid.Row="2" Margin="0,10,0,0">
-                                            <Button Content="发送" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="6,0,0,0" Click="OnInjectDirectorClick"/>
-                                            <TextBox x:Name="DirectorInputBox" KeyDown="OnDirectorInputKeyDown" ToolTip="告诉模型现在要做什么（启动前设定目标，运行中实时下发指令，按回车发送）"/>
-                                        </DockPanel>
                                     </Grid>
                                 </Border>
                             </Grid>
