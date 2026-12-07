@@ -8,6 +8,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -846,6 +847,98 @@ int32_t LumineEngine::decode_image_chunk_gpu_direct(
     return rc;
 }
 
+std::optional<int32_t> LumineEngine::try_prefill_frame_batch(const mtmd_input_chunks* chunks,
+    int32_t& n_past, int32_t& last_row, bool& sparse_logits, double& vision_ms) {
+    static const bool enabled = [] {
+        const char* option = std::getenv("GAMERX_COMBINED_PREFILL");
+        return option && std::strcmp(option, "1") == 0;
+    }();
+    if (!enabled || !vision_gpu_direct_ || mtmd_input_chunks_size(chunks) != 3 ||
+        !mtmd_decode_use_mrope(mtmd_) || abort_requested_.load(std::memory_order_relaxed)) {
+        return std::nullopt;
+    }
+
+    char architecture[32] = {};
+    llama_model_meta_val_str(model_, "general.architecture", architecture, sizeof(architecture));
+    if (std::string_view(architecture) != "qwen35" && std::string_view(architecture) != "qwen35moe") {
+        return std::nullopt;
+    }
+
+    const auto* image_chunk = mtmd_input_chunks_get(chunks, 1);
+    const auto* image = mtmd_input_chunk_get_tokens_image(image_chunk);
+    size_t prefix_count = 0;
+    size_t suffix_count = 0;
+    const auto* prefix = mtmd_input_chunk_get_tokens_text(mtmd_input_chunks_get(chunks, 0), &prefix_count);
+    const auto* suffix = mtmd_input_chunk_get_tokens_text(mtmd_input_chunks_get(chunks, 2), &suffix_count);
+    const size_t image_count = image ? mtmd_image_tokens_get_n_tokens(image) : 0;
+    if (!prefix || !suffix || !prefix_count || !suffix_count || !image_count ||
+        mtmd_decode_use_non_causal(mtmd_, image_chunk) ||
+        prefix_count + image_count + suffix_count > llama_n_ubatch(ctx_)) {
+        return std::nullopt;
+    }
+
+    const auto vision_started = Clock::now();
+    const int32_t encode_rc = mtmd_encode_chunk(mtmd_, image_chunk);
+    vision_ms += elapsed_ms(vision_started);
+    if (abort_requested_.load(std::memory_order_relaxed)) {
+        return 2;
+    }
+    if (encode_rc != 0) {
+        return encode_rc;
+    }
+    const auto* rows = mtmd_get_output_embd_tensor(mtmd_);
+    if (!rows || rows->ne[0] != n_embd_inp_ || rows->ne[1] != static_cast<int64_t>(image_count) ||
+        rows->type != GGML_TYPE_F32 || !ggml_is_contiguous(rows) || ggml_n_dims(rows) > 2) {
+        return std::nullopt;
+    }
+
+    using BatchPtr = std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)>;
+    BatchPtr batch(llama_batch_ext_init(ctx_), llama_batch_ext_free);
+    if (!batch) {
+        return -1;
+    }
+    llama_pos position = n_past;
+    const auto add_text = [&](const llama_token* tokens, size_t count) {
+        int32_t last = -1;
+        for (size_t i = 0; i < count; ++i) {
+            last = llama_batch_ext_add_token(batch.get(), 0, tokens[i]);
+            if (last < 0 || !llama_batch_ext_set_pos(batch.get(), last, &position)) {
+                return -1;
+            }
+            ++position;
+        }
+        return last;
+    };
+    if (add_text(prefix, prefix_count) < 0) {
+        return -1;
+    }
+    std::vector<mtmd_decoder_pos> positions(image_count);
+    mtmd_helper_image_get_decoder_pos(image, position, positions.data());
+    for (const auto& pos : positions) {
+        const int32_t index = llama_batch_ext_add_external_embd(batch.get(), 0);
+        const llama_pos mrope[] = {static_cast<llama_pos>(pos.t), static_cast<llama_pos>(pos.y),
+                                   static_cast<llama_pos>(pos.x), static_cast<llama_pos>(pos.z)};
+        if (index < 0 || !llama_batch_ext_set_pos(batch.get(), index, mrope)) {
+            return -1;
+        }
+    }
+    position += static_cast<llama_pos>(mtmd_input_chunk_get_n_pos(image_chunk));
+    last_row = add_text(suffix, suffix_count);
+    if (last_row < 0 || !llama_batch_ext_set_output_logits(batch.get(), last_row, true)) {
+        return -1;
+    }
+
+    sparse_logits = sparse_target_ready_;
+    llama_set_sparse_lm_head_active(ctx_, sparse_logits);
+    llama_set_external_embd_dev(ctx_, rows);
+    const int32_t rc = llama_process(ctx_, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+    llama_set_external_embd_dev(ctx_, nullptr);
+    if (rc == 0) {
+        n_past = position;
+    }
+    return rc;
+}
+
 void LumineEngine::unload_model() {
     abort_requested_.store(true, std::memory_order_release);
     cancel_pending_compaction();
@@ -1361,7 +1454,13 @@ InferResult LumineEngine::infer_rgb720(
     bool last_target_was_sparse = false;
     const auto prefill_started = Clock::now();
     const size_t n_chunks = mtmd_input_chunks_size(chunks.get());
-    for (size_t i = 0; i < n_chunks && eval_rc == 0; ++i) {
+    const auto combined = force_action_only
+        ? try_prefill_frame_batch(chunks.get(), n_past, first_hidden_row, last_target_was_sparse, out.timing.vision_encode_ms)
+        : std::nullopt;
+    if (combined) {
+        eval_rc = *combined;
+    }
+    for (size_t i = 0; i < n_chunks && eval_rc == 0 && !combined; ++i) {
         if (abort_requested_.load(std::memory_order_relaxed)) {
             eval_rc = 2;
             break;

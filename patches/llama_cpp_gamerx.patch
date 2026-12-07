@@ -1,5 +1,5 @@
 diff --git a/include/llama.h b/include/llama.h
-index 9cc17a8..4d3ed6d 100644
+index 9cc17a8..b31ee04 100644
 --- a/include/llama.h
 +++ b/include/llama.h
 @@ -844,6 +844,11 @@ extern "C" {
@@ -14,7 +14,18 @@ index 9cc17a8..4d3ed6d 100644
      // Check if the memory supports shifting
      LLAMA_API bool llama_memory_can_shift(llama_memory_t mem);
  
-@@ -1229,6 +1234,13 @@ extern "C" {
+@@ -1047,6 +1052,10 @@ extern "C" {
+     LLAMA_API int32_t llama_batch_ext_add_token(struct llama_batch_ext * batch, llama_seq_id seq_id, llama_token id);
+     LLAMA_API int32_t llama_batch_ext_add_embd (struct llama_batch_ext * batch, llama_seq_id seq_id, struct llama_embd embd);
+ 
++    // Add the next row of the external device tensor to a mixed token/embedding batch.
++    // All external rows must be contiguous, include the entire tensor, and fit in one microbatch with the text tokens.
++    LLAMA_API int32_t llama_batch_ext_add_external_embd(struct llama_batch_ext * batch, llama_seq_id seq_id);
++
+     // Add the token at index idx in the batch to another sequence id. The position will stays the same.
+     // Note: this should be called before other _set() functions
+     LLAMA_API bool llama_batch_ext_add_seq(
+@@ -1229,6 +1238,13 @@ extern "C" {
      // The paired context (llama_context_params::ctx_other), e.g. the target context of a draft context; may be nullptr
      LLAMA_API struct llama_context * llama_get_ctx_other(struct llama_context * ctx);
  
@@ -29,7 +40,7 @@ index 9cc17a8..4d3ed6d 100644
      // backend sampling API [EXPERIMENTAL]
      // note: use only if the llama_context was created with at least one llama_sampler_seq_config
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 54b30f8..d048275 100644
+index 54b30f8..925c8b7 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -1465,6 +1465,12 @@ void llama_context::set_embeddings_layer_inp_dev(bool value) {
@@ -163,7 +174,41 @@ index 54b30f8..d048275 100644
  void llama_context::set_causal_attn(bool value) {
      LLAMA_LOG_DEBUG("%s: value = %d\n", __func__, value);
  
-@@ -3120,9 +3237,11 @@ llm_graph_params llama_context::graph_params(
+@@ -2172,6 +2289,24 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+         return -1;
+     }
+ 
++    const auto & entries = batch_inp.tokens;
++    const auto is_external = [](const auto & entry) { return entry.external_embd; };
++    const auto first_external = std::find_if(entries.begin(), entries.end(), is_external);
++    if (first_external != entries.end()) {
++        const auto count = std::count_if(first_external, entries.end(), is_external);
++        const auto & seq_ids = entries.front().seq_ids;
++        if (!external_embd_dev || external_embd_dev->type != GGML_TYPE_F32 ||
++            !ggml_is_contiguous(external_embd_dev) ||
++            external_embd_dev->ne[0] != (int64_t) batch_inp.n_embd_inp ||
++            external_embd_dev->ne[1] != count || ggml_n_dims(external_embd_dev) > 2 ||
++            entries.size() > cparams.n_ubatch || seq_ids.size() != 1 ||
++            !std::all_of(first_external, first_external + count, is_external) ||
++            !std::all_of(entries.begin(), entries.end(), [&](const auto & entry) { return entry.seq_ids == seq_ids; })) {
++            LLAMA_LOG_ERROR("%s: invalid external embeddings for a mixed microbatch\n", __func__);
++            return -1;
++        }
++    }
++
+     const bool has_state_row = !batch_inp.tokens.empty() && batch_inp.tokens[0].state_row >= 0;
+     if (has_state_row && !supports_state_row()) {
+         LLAMA_LOG_ERROR("%s: this context cannot read state rows (needs an MTP context and an h_nextn device buffer in ctx_state_src)\n", __func__);
+@@ -2219,7 +2354,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+         }
+     }
+ 
+-    if (!balloc->init(batch_inp, vocab, output_all)) {
++    if (!balloc->init(batch_inp, vocab, output_all, first_external != entries.end())) {
+         LLAMA_LOG_ERROR("%s: failed to initialize batch\n", __func__);
+         return -1;
+     }
+@@ -3120,9 +3255,11 @@ llm_graph_params llama_context::graph_params(
          /*.cross       =*/ &cross,
          /*.moe_cache   =*/ moe_cache.get(),
          /*.layer_inp_dev =*/ layer_inp_dev,
@@ -176,7 +221,7 @@ index 54b30f8..d048275 100644
          /*.w_scales    =*/ &model.w_scales,
          /*.samplers    =*/ sampling.samplers,
          /*.n_outputs   =*/ n_outputs,
-@@ -4803,6 +4922,18 @@ void llama_set_nextn_layer_offset(llama_context * ctx, int32_t offset) {
+@@ -4803,6 +4940,18 @@ void llama_set_nextn_layer_offset(llama_context * ctx, int32_t offset) {
      ctx->set_nextn_layer_offset(offset);
  }
  
@@ -195,7 +240,7 @@ index 54b30f8..d048275 100644
  llama_memory_t llama_get_memory(const struct llama_context * ctx) {
      if (!ctx) {
          return nullptr;
-@@ -5009,6 +5140,16 @@ llama_pos llama_memory_seq_pos_max(
+@@ -5009,6 +5158,16 @@ llama_pos llama_memory_seq_pos_max(
      return mem->seq_pos_max(seq_id);
  }
  
@@ -243,7 +288,7 @@ index e7ababe..90e9b20 100644
      std::map<llama_seq_id, llama_memory_buffers> mem_storage;
  
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index e14fd2a..06ae321 100644
+index e14fd2a..0cd76ac 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
 @@ -146,6 +146,23 @@ void llm_graph_input_embd::set_input(const llama_ubatch * ubatch) {
@@ -270,7 +315,33 @@ index e14fd2a..06ae321 100644
      if (ubatch->embd && embd && !ubatch->is_mixed()) {
          GGML_ASSERT(n_embd == embd->ne[0]);
  
-@@ -205,7 +222,9 @@ bool llm_graph_input_embd::can_reuse(const llm_graph_params & params) {
+@@ -170,7 +187,24 @@ void llm_graph_input_embd::set_input(const llama_ubatch * ubatch) {
+ 
+         ggml_backend_tensor_set(mixed_tokens, ids.data(),    0, ggml_nbytes(mixed_tokens));
+         ggml_backend_tensor_set(mixed_slots,  slots.data(),  0, ggml_nbytes(mixed_slots));
+-        ggml_backend_tensor_set(mixed_embd,   ubatch->embd,  0, ggml_nbytes(mixed_embd));
++        const ggml_tensor * external = external_embd_dev_ptr ? *external_embd_dev_ptr : nullptr;
++        if (external && !ubatch->embd) {
++            const int64_t first = std::find(ubatch->type, ubatch->type + ubatch->n_tokens, 1) - ubatch->type;
++            const int64_t count = ubatch->n_tokens - slots.size();
++            GGML_ASSERT(count > 0 && first + count <= ubatch->n_tokens);
++            GGML_ASSERT(external->ne[0] == n_embd && external->ne[1] == count);
++            GGML_ASSERT(std::all_of(ubatch->type + first, ubatch->type + first + count, [](auto type) { return type == 1; }));
++
++            // Token rows are overwritten by set_rows in the graph. Only copy the vision rows.
++            ggml_tensor destination = *mixed_embd;
++            destination.ne[1] = count;
++            destination.nb[2] = destination.nb[1] * count;
++            destination.nb[3] = destination.nb[2];
++            destination.data = (char *) destination.data + first * destination.nb[1];
++            ggml_backend_tensor_copy(external, &destination);
++        } else {
++            ggml_backend_tensor_set(mixed_embd, ubatch->embd, 0, ggml_nbytes(mixed_embd));
++        }
+     }
+ 
+     if (scale_rows) {
+@@ -205,7 +239,9 @@ bool llm_graph_input_embd::can_reuse(const llm_graph_params & params) {
      res &= (!mixed_tokens) || mixed_tokens->ne[0] == llm_graph_n_tok_rows(params.ubatch);
      res &= (!mixed_embd)   || mixed_embd->ne[1]   == params.ubatch.n_tokens;
      res &= (!scale_rows) || scale_rows->ne[1] == params.ubatch.n_tokens;
@@ -281,7 +352,7 @@ index e14fd2a..06ae321 100644
  
      return res;
  }
-@@ -1802,6 +1821,8 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
+@@ -1802,6 +1838,8 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
      layer_inp_src    (params.layer_inp_src),
      h_nextn_dev      (params.h_nextn_dev),
      h_nextn_src      (params.h_nextn_src),
@@ -290,7 +361,7 @@ index e14fd2a..06ae321 100644
      w_scales         (params.w_scales),
      samplers         (params.samplers),
      cb_func          (params.cb),
-@@ -2833,6 +2854,7 @@ ggml_tensor * llm_graph_context::build_inp_embd(ggml_tensor * tok_embd, float to
+@@ -2833,6 +2871,7 @@ ggml_tensor * llm_graph_context::build_inp_embd(ggml_tensor * tok_embd, float to
      assert(n_embd_inp >= n_embd);
  
      auto inp = std::make_unique<llm_graph_input_embd>(n_embd_inp);
@@ -595,3 +666,312 @@ index 09cae0a..2e68085 100644
  
  // batch encoding API
  // chunks are not owned by the batch, they will not be freed by mtmd_batch_free()
+diff --git a/src/llama-batch.cpp b/src/llama-batch.cpp
+index b13a81a..4d1d0b5 100644
+--- a/src/llama-batch.cpp
++++ b/src/llama-batch.cpp
+@@ -49,7 +49,8 @@ llama_batch_allocr::llama_batch_allocr(uint32_t n_pos_per_embd, bool allow_mixed
+ bool llama_batch_allocr::init(
+         const llama_batch_ext & batch_inp,
+         const llama_vocab & vocab,
+-        bool output_all) {
++        bool output_all,
++        bool allow_external_embd) {
+     clear();
+ 
+     this->vocab        = &vocab;
+@@ -79,6 +80,7 @@ bool llama_batch_allocr::init(
+     int32_t n_tok_only  = 0;
+     int32_t n_embd_only = 0;
+     int32_t n_both      = 0;
++    int32_t n_external  = 0;
+ 
+     const bool has_state     = batch_inp.tokens[0].has_state;
+     const bool has_row       = batch_inp.tokens[0].embd_row >= 0;
+@@ -122,6 +124,7 @@ bool llama_batch_allocr::init(
+         n_tok_only  += is_tok && !is_emb;
+         n_embd_only += is_emb && !is_tok;
+         n_both      += is_tok &&  is_emb;
++        n_external  += batch_inp.tokens[i].external_embd;
+     }
+ 
+     if (n_both > 0 && n_both != n_tok) {
+@@ -135,6 +138,10 @@ bool llama_batch_allocr::init(
+         LLAMA_LOG_ERROR("%s: this model or context does not support batches mixing token and embedding entries\n", __func__);
+         return false;
+     }
++    if (n_external > 0 && (!allow_external_embd || !mixed || n_external != n_embd_only)) {
++        LLAMA_LOG_ERROR("%s: external embeddings require a mixed batch with no host embeddings\n", __func__);
++        return false;
++    }
+ 
+     const bool has_token = n_tok_only  > 0 || n_both > 0;
+     const bool has_embd  = n_embd_only > 0 || n_both > 0;
+@@ -166,7 +173,7 @@ bool llama_batch_allocr::init(
+         }
+     }
+ 
+-    if (mixed) {
++    if (mixed && n_external == 0) {
+         embd_vec.assign((size_t) n_tok*n_embd, 0.0f);
+         for (int32_t i = 0; i < n_tok; ++i) {
+             if (is_embd_vec[i]) {
+@@ -174,7 +181,7 @@ bool llama_batch_allocr::init(
+                 std::copy(src, src + n_embd, embd_vec.data() + (size_t) i*n_embd);
+             }
+         }
+-    } else if (has_embd) {
++    } else if (has_embd && n_external == 0) {
+         embd_vec = batch_inp.embd;
+     }
+ 
+@@ -320,7 +327,7 @@ bool llama_batch_allocr::init(
+ 
+     batch.n_tokens = n_tok;
+     batch.token    = has_token ? token_vec.data() : nullptr;
+-    batch.embd     = has_embd  ? embd_vec.data()  : nullptr;
++    batch.embd     = has_embd && n_external == 0 ? embd_vec.data() : nullptr;
+     batch.pos      = pos.data();
+     batch.n_seq_id = n_seq_id.data();
+     batch.seq_id   = seq_id.data();
+@@ -1567,6 +1574,15 @@ int32_t llama_batch_ext_add_embd(llama_batch_ext * batch, llama_seq_id seq_id, l
+     return idx;
+ }
+ 
++int32_t llama_batch_ext_add_external_embd(llama_batch_ext * batch, llama_seq_id seq_id) {
++    const int32_t index = batch->add_token(seq_id);
++    if (index >= 0) {
++        batch->tokens[index].has_embd = true;
++        batch->tokens[index].external_embd = true;
++    }
++    return index;
++}
++
+ int32_t llama_batch_ext_add_embd_row(llama_batch_ext * batch, llama_seq_id seq_id, int32_t row) {
+     int32_t idx = batch->add_token(seq_id);
+     if (idx < 0) {
+diff --git a/src/llama-batch.h b/src/llama-batch.h
+index f46bb65..de194bf 100644
+--- a/src/llama-batch.h
++++ b/src/llama-batch.h
+@@ -130,6 +130,7 @@ struct llama_batch_ext {
+         llama_token  id = LLAMA_TOKEN_NULL;
+         bool         has_embd = false; // whether embd_off is set
+         size_t       embd_off = 0; // index offset in the embd array
++        bool         external_embd = false;
+         bool         has_state = false; // whether state_off is set
+         size_t       state_off = 0; // index offset in the state array
+         int32_t      embd_row = -1; // row of ctx_other's layer input device buffer used as embd, -1 if none
+@@ -185,7 +186,8 @@ public:
+     bool init(
+             const llama_batch_ext & batch_inp,
+             const llama_vocab & vocab,
+-            bool output_all);
++            bool output_all,
++            bool allow_external_embd = false);
+ 
+     const llama_batch & get_batch() const;
+ 
+diff --git a/ggml/src/ggml-cuda/fattn-common.cuh b/ggml/src/ggml-cuda/fattn-common.cuh
+index b54802f..4338484 100644
+--- a/ggml/src/ggml-cuda/fattn-common.cuh
++++ b/ggml/src/ggml-cuda/fattn-common.cuh
+@@ -848,6 +848,54 @@ struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oo
+     }
+ };
+ 
++template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool use_sparse, bool KV_indirection, bool use_swizzle>
++struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, use_sparse, KV_indirection, use_swizzle, block_q8_0, half2> {
++    static __device__ __forceinline__ void load(
++            const block_q8_0 * const __restrict__ KV, half2 * const __restrict__ tile_KV, const int D2, const int stride_KV,
++            const int k_VKQ_0, const int i_sup, const int32_t * const __restrict__ indices) {
++        constexpr int pairs_per_lane = 4;
++        constexpr int pairs_per_block = QK8_0/2;
++        constexpr int chunks_per_row = (J/2)/pairs_per_lane;
++        static_assert(J % QK8_0 == 0, "Q8_0 tile must cover whole blocks");
++        static_assert(!use_sparse || KV_indirection, "use_sparse requires KV_indirection");
++
++        const int lane = threadIdx.y*warp_size + threadIdx.x;
++#pragma unroll
++        for (int offset = 0; offset < I*chunks_per_row; offset += nwarps*warp_size) {
++            const int chunk = offset + lane;
++            const int i = chunk/chunks_per_row;
++            const int k = (chunk % chunks_per_row)*pairs_per_lane;
++            if (i >= I || k >= D2) {
++                continue;
++            }
++
++            int row = !oob_check || i < i_sup ? k_VKQ_0 + i : -1;
++            if constexpr (KV_indirection) {
++                if (indices && row >= 0) {
++                    row = use_sparse ? indices[row] : max(indices[row], 0);
++                }
++            }
++
++            alignas(16) half2 values[pairs_per_lane] = {};
++            if (row >= 0) {
++                const block_q8_0 & block = KV[int64_t(row)*stride_KV + k/pairs_per_block];
++                const auto * qs = reinterpret_cast<const char2 *>(block.qs) + k % pairs_per_block;
++                const half2 scale = __half2half2(block.d);
++#pragma unroll
++                for (int j = 0; j < pairs_per_lane; ++j) {
++                    values[j] = __hmul2(make_half2(qs[j].x, qs[j].y), scale);
++                }
++            }
++
++            half2 * dst = tile_KV + i*stride_tile + k;
++            if constexpr (use_swizzle) {
++                dst = ggml_cuda_mma::swizzle<stride_tile>(tile_KV, i*stride_tile + k, i);
++            }
++            ggml_cuda_memcpy_1<sizeof(values)>(dst, values);
++        }
++    }
++};
++
+ template <int warp_size, int nwarps, int I, int J, int stride_tile, bool oob_check, bool use_sparse, bool KV_indirection>
+ struct flash_attn_load_tile_impl<warp_size, nwarps, I, J, stride_tile, false, oob_check, use_sparse, KV_indirection, false, half2, float> {
+     static __device__ __forceinline__ void load(
+@@ -941,6 +989,8 @@ template <ggml_type type>
+ static __host__ __device__ auto ggml_cuda_fattn_kv_dtype() {
+     if constexpr (type == GGML_TYPE_F16) {
+         return half2{};
++    } else if constexpr (type == GGML_TYPE_Q8_0) {
++        return block_q8_0{};
+     } else {
+         static_assert(type == -1, "bad type");
+     }
+diff --git a/ggml/src/ggml-cuda/fattn-mma-f16.cuh b/ggml/src/ggml-cuda/fattn-mma-f16.cuh
+index 2cc3381..2ee1bc9 100644
+--- a/ggml/src/ggml-cuda/fattn-mma-f16.cuh
++++ b/ggml/src/ggml-cuda/fattn-mma-f16.cuh
+@@ -542,7 +542,8 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
+     constexpr int  nbatch_K2       = ggml_cuda_fattn_mma_get_nbatch_K2(DKQ, DV, ncols);
+     constexpr int  nbatch_V2       = ggml_cuda_fattn_mma_get_nbatch_V2(DKQ, DV, ncols);
+     constexpr bool Q_in_reg        = ggml_cuda_fattn_mma_get_Q_in_reg (DKQ, DV, ncols);
+-    constexpr int  nstages         = ggml_cuda_fattn_mma_get_nstages  (DKQ, DV, ncols1, ncols2, use_sparse);
++    constexpr bool quantized_kv    = std::is_same_v<T_K, block_q8_0> || std::is_same_v<T_V, block_q8_0>;
++    constexpr int  nstages         = quantized_kv ? 0 : ggml_cuda_fattn_mma_get_nstages(DKQ, DV, ncols1, ncols2, use_sparse);
+ 
+     // FIXME this is causing performance regressions on AMD/V100.
+ #ifdef TURING_MMA_AVAILABLE
+@@ -595,7 +596,8 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
+             const int k0_diff = min(k0_stop, DKQ/2) - k0_start; // Only load the real head size from global memory.
+             constexpr bool use_cp_async = nstages == 1;
+             flash_attn_load_tile<warp_size, nwarps, nbatch_fa, 2*nbatch_K2, stride_tile_K, use_cp_async, oob_check, use_sparse, KV_indirection, swz, T_K, half2>
+-                (K_h2 + k0_start, tile_K, k0_diff, stride_K, k_VKQ_0, k_VKQ_sup, indices);
++                (K_h2 + (std::is_same_v<T_K, block_q8_0> ? k0_start/(QK8_0/2) : k0_start),
++                 tile_K, k0_diff, stride_K, k_VKQ_0, k_VKQ_sup, indices);
+             if (use_cp_async) {
+                 cp_async_wait_all();
+             }
+@@ -948,7 +950,8 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
+             if (!V_is_K_view || i0_stop > 2*nbatch_K2) {
+                 constexpr bool use_cp_async = nstages == 1;
+                 flash_attn_load_tile<warp_size, nwarps, nbatch_fa, 2*nbatch_V2, stride_tile_V, use_cp_async, oob_check, use_sparse, KV_indirection, swz, T_V, half2>
+-                    (V_h2 + i0_start/2, tile_V, i0_diff/2, stride_V, k_VKQ_0, k_VKQ_sup, indices);
++                    (V_h2 + (std::is_same_v<T_V, block_q8_0> ? i0_start/QK8_0 : i0_start/2),
++                     tile_V, i0_diff/2, stride_V, k_VKQ_0, k_VKQ_sup, indices);
+                 if (use_cp_async) {
+                     cp_async_wait_all();
+                 }
+@@ -1206,7 +1209,8 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
+     constexpr int  nbatch_V2       = ggml_cuda_fattn_mma_get_nbatch_V2     (DKQ, DV, ncols);
+     constexpr int  nbatch_combine  = ggml_cuda_fattn_mma_get_nbatch_combine(DKQ, DV, ncols);
+     constexpr bool Q_in_reg        = ggml_cuda_fattn_mma_get_Q_in_reg      (DKQ, DV, ncols);
+-    constexpr int  nstages         = ggml_cuda_fattn_mma_get_nstages       (DKQ, DV, ncols1, ncols2, use_sparse);
++    constexpr bool quantized_kv    = std::is_same_v<T_K, block_q8_0> || std::is_same_v<T_V, block_q8_0>;
++    constexpr int  nstages         = quantized_kv ? 0 : ggml_cuda_fattn_mma_get_nstages(DKQ, DV, ncols1, ncols2, use_sparse);
+ 
+     // FIXME this is causing performance regressions on AMD/V100.
+ #ifdef TURING_MMA_AVAILABLE
+@@ -1958,7 +1962,8 @@ static __global__ void flash_attn_ext_f16(
+ 
+     // Rotate the K/V block order: kbc uses K/V block (kbc - kbc_tile) % iter_k instead of kbc % iter_k, kbc_tile is the start of the CUDA block that started the tile.
+     // Then concurrent CUDA blocks use the same K/V blocks and can share them in L2. Only with multi-stage loading, else they all wait for the same K/V data.
+-    constexpr bool rotate = ggml_cuda_fattn_mma_get_nstages(DKQ, DV, ncols1, ncols2, use_sparse) > 1;
++    constexpr bool quantized_kv = type_K == GGML_TYPE_Q8_0 || type_V == GGML_TYPE_Q8_0;
++    constexpr bool rotate = !quantized_kv && ggml_cuda_fattn_mma_get_nstages(DKQ, DV, ncols1, ncols2, use_sparse) > 1;
+     const int kbc0     = kbc;
+     int       kbc_tile = kbc;
+     if (rotate && kb0_start != 0) {
+@@ -2090,7 +2095,8 @@ void ggml_cuda_flash_attn_ext_mma_f16_case(ggml_backend_cuda_context & ctx, ggml
+     const int  nbatch_V2      = ggml_cuda_fattn_mma_get_nbatch_V2     (DKQ, DV, ncols, cc);
+     const int  nbatch_combine = ggml_cuda_fattn_mma_get_nbatch_combine(DKQ, DV, ncols, cc);
+     const bool Q_in_reg       = ggml_cuda_fattn_mma_get_Q_in_reg      (DKQ, DV, ncols, cc);
+-    const int  nstages        = ggml_cuda_fattn_mma_get_nstages       (DKQ, DV, ncols1, ncols2, cc);
++    constexpr bool quantized_kv = type_K == GGML_TYPE_Q8_0 || type_V == GGML_TYPE_Q8_0;
++    const int  nstages        = quantized_kv ? 0 : ggml_cuda_fattn_mma_get_nstages(DKQ, DV, ncols1, ncols2, cc);
+ 
+     const int cols_per_warp = std::min(ncols, get_cols_per_warp(cc));
+     const int warp_size_host = ggml_cuda_info().devices[ctx.device].warp_size;
+@@ -2175,7 +2181,8 @@ void ggml_cuda_flash_attn_ext_mma_f16_case(ggml_backend_cuda_context & ctx, ggml
+ 
+     const bool async_kv_preload = nstages == 2 && !use_sparse;
+     launch_fattn<DV, ncols1, ncols2, T_K, T_V>
+-        (ctx, dst, fattn_kernel, nwarps, nbytes_shared_total, nbatch_fa, true, true, true, use_sparse, warp_size_host, async_kv_preload);
++        (ctx, dst, fattn_kernel, nwarps, nbytes_shared_total, nbatch_fa,
++         type_K == GGML_TYPE_F16, type_V == GGML_TYPE_F16, true, use_sparse, warp_size_host, async_kv_preload);
+ }
+ 
+ 
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+index f19ed62..c1a2f07 100644
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -487,7 +487,41 @@ static void ggml_cuda_flash_attn_ext_mma_f16_switch_head_size(ggml_backend_cuda_
+     }
+ }
+ 
++static bool ggml_cuda_flash_attn_ext_mma_q8_0_enabled(const int cc, const ggml_tensor * dst) {
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    static const bool enabled = [] {
++        const char * value = getenv("GAMERX_CUDA_FA_Q8_DIRECT");
++        return value && strcmp(value, "1") == 0;
++    }();
++    if (!enabled || cc != GGML_CUDA_CC_TURING || !turing_mma_available(cc)) {
++        return false;
++    }
++    const ggml_tensor * Q = dst->src[0];
++    const ggml_tensor * K = dst->src[1];
++    const ggml_tensor * V = dst->src[2];
++    // Decode verification has one small group of queries. Prefill reuses dequantized K/V across tiles.
++    const bool decode = Q->ne[1] >= 2 && Q->ne[1] <= 4;
++    return K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0 &&
++        decode && Q->ne[0] == 256 && K->ne[0] == 256 && V->ne[0] == 256 &&
++        Q->ne[2] == 4*K->ne[2] && ggml_cuda_flash_attn_ext_mma_f16_get_ncols2(cc, dst) == 4;
++#else
++    GGML_UNUSED_VARS(cc, dst);
++    return false;
++#endif
++}
++
+ static void ggml_cuda_flash_attn_ext_mma_f16(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (ggml_cuda_flash_attn_ext_mma_q8_0_enabled(ggml_cuda_info().devices[ctx.device].cc, dst)) {
++        const int64_t n_queries = dst->src[0]->ne[1];
++        if (n_queries == 2) {
++            ggml_cuda_flash_attn_ext_mma_f16_case<256, 256, 2, 4, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(ctx, dst);
++        } else {
++            ggml_cuda_flash_attn_ext_mma_f16_case<256, 256, 4, 4, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(ctx, dst);
++        }
++        return;
++    }
++#endif
+     const ggml_tensor * K = dst->src[1];
+     const ggml_tensor * V = dst->src[2];
+ 
+@@ -900,10 +934,13 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+ 
+     switch (kernel) {
+         case BEST_FATTN_KERNEL_TILE:
+-        case BEST_FATTN_KERNEL_MMA_F16:
+             need_f16_K = true;
+             need_f16_V = true;
+             break;
++        case BEST_FATTN_KERNEL_MMA_F16:
++            need_f16_K = !ggml_cuda_flash_attn_ext_mma_q8_0_enabled(ggml_cuda_info().devices[device].cc, dst);
++            need_f16_V = need_f16_K;
++            break;
+         case BEST_FATTN_KERNEL_VEC: {
+             const bool f16_fallback = ggml_cuda_get_fattn_vec_case(Q->ne[0], K->type, V->type) == nullptr;
+             need_f16_K = K->type == GGML_TYPE_F32 || f16_fallback;

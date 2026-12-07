@@ -6,6 +6,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -19,6 +20,7 @@ struct llama_context;
 struct llama_sampler;
 struct mtmd_context;
 struct mtmd_input_chunk;
+struct mtmd_input_chunks;
 struct ggml_tensor;
 
 namespace gamerx::engine {
@@ -119,6 +121,8 @@ private:
         const mtmd_input_chunk* chunk,
         const ggml_tensor* embd_dev,
         int32_t& n_past);
+    std::optional<int32_t> try_prefill_frame_batch(const mtmd_input_chunks* chunks,
+        int32_t& n_past, int32_t& last_row, bool& sparse_logits, double& vision_ms);
 
     mutable std::mutex mu_;
     llama_model* model_ = nullptr;
